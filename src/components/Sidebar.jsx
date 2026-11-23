@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
+  ArrowLeftRight,
   BarChart3,
   Building2,
   CalendarDays,
@@ -119,6 +120,7 @@ const Sidebar = ({ isOpen, onClose }) => {
     { name: 'Empresas', path: '/companies', icon: Building2 },
     { name: 'Calendário', path: '/calendar', icon: CalendarDays },
     { name: 'Entregáveis', path: '/deliverables', icon: ClipboardCheck },
+    ...(isSSTOrAdmin ? [{ name: 'Integração SGG', path: '/integracao', icon: ArrowLeftRight }] : []),
     {
       name: 'Ferramentas',
       icon: Wrench,
