@@ -1,0 +1,85 @@
+import { useEffect, useState } from 'react'
+
+/** Tipo do exame no modelo_exames_complementares.xls (Normal = nenhuma das três colunas marcada). */
+export type TipoExame = 'Normal' | 'Audiometria' | 'Acuidade' | 'Laboratório'
+
+/** Configurações editáveis na UI (persistidas no navegador). */
+export interface Config {
+  /** principal = cargo só no ambiente principal do PGR; todos = todos os ambientes listados */
+  escopoSetor: 'principal' | 'todos'
+  /** Agente do PGR -> nome/código do agente no SGG (vazio = mesmo nome) */
+  mapAgente: Record<string, string>
+  /** Exame do PCMSO -> exame no SGG (nome, código, TUSS, CBHPM ou "Clínico") */
+  mapExame: Record<string, string>
+  /** Exame do PCMSO -> tipo escolhido na etapa 6; sem valor = tipo sugerido pelo nome */
+  tipoExame: Record<string, TipoExame>
+  /** Agente -> Código eSocial (Tabela 24) para o modelo_riscos.xls */
+  esocialAgente: Record<string, string>
+  /** CNPJ -> código da empresa no SGG escolhido (o SGG permite vários cadastros com o mesmo CNPJ) */
+  empresaVinculada: Record<string, string>
+  /** setor (nome do PGR) -> local do ambiente p/ cadastro (localAmb 1/2/3 + estabelecimento terceiro) */
+  localSetor: Record<string, LocalSetor>
+  /** agente -> textos do catálogo (modelo_riscos.xls) editados na etapa 4 (Riscos); vazio = texto do PGR */
+  textoAgente: Record<string, TextoAgente>
+  /** agente -> {coluna do modelo_riscos.xls: valor} editado na etapa 4 (Riscos); vazio = valor gerado do PGR */
+  modeloAgente: Record<string, Record<string, string>>
+}
+
+export interface TextoAgente {
+  descricao?: string
+  sugestao?: string
+  riscos?: string
+}
+
+/** localAmb do SGG: 1 próprio empregador; 2 estabelecimento de terceiros; 3 serviço em instalações de terceiros */
+export interface LocalSetor {
+  local: 1 | 2 | 3
+  razao?: string
+  cnpj?: string
+}
+
+export const CONFIG_PADRAO: Config = {
+  escopoSetor: 'principal',
+  mapAgente: {},
+  mapExame: {
+    'Avaliação Clínica Ocupacional': 'Clínico',
+    'EXAME CLÍNICO': 'Clínico',
+    'EXAME CLÍNICO REALIZADO PELO MÉDICO EXAMINADOR': 'Clínico',
+  },
+  tipoExame: {},
+  esocialAgente: {},
+  empresaVinculada: {},
+  localSetor: {},
+  textoAgente: {},
+  modeloAgente: {},
+}
+
+const CHAVE = 'ipaplus.config.v1'
+
+function ler(): Config {
+  try {
+    const raw = localStorage.getItem(CHAVE)
+    if (raw) {
+      const salvo = JSON.parse(raw) as Partial<Config>
+      return { ...CONFIG_PADRAO, ...salvo, mapExame: { ...CONFIG_PADRAO.mapExame, ...salvo.mapExame } }
+    }
+  } catch {
+    /* storage indisponível */
+  }
+  return CONFIG_PADRAO
+}
+
+export function useConfig() {
+  const [config, setConfig] = useState<Config>(ler)
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAVE, JSON.stringify(config))
+    } catch {
+      /* ignora */
+    }
+  }, [config])
+  return [config, setConfig] as const
+}
+
+/** valor mapeado ou o próprio original */
+export const mapear = (m: Record<string, string>, k: string | null | undefined) => (k ? m[k]?.trim() || k : '')

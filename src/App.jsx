@@ -33,6 +33,7 @@ const CertificatesPage = lazy(() => import('./pages/CertificatesPage'));
 const TrainingCertificatesPage = lazy(() => import('./pages/TrainingCertificatesPage'));
 const SstTvControlCenterPage = lazy(() => import('./pages/SstTvControlCenterPage'));
 const IPASystem = lazy(() => import('./App.tsx'));
+const IntegracaoPage = lazy(() => import('./integracao/IntegracaoPage.tsx'));
 
 // Novo componente para proteger o layout dependendo do perfil
 const AppLayout = () => {
@@ -165,6 +166,11 @@ const AppLayout = () => {
             <Route path="/ipa/*" element={
               <ProtectedRoute allowedSectors={['IPA']}>
                 <IPASystem />
+              </ProtectedRoute>
+            } />
+            <Route path="/integracao" element={
+              <ProtectedRoute allowedSectors={['SST', 'Diretoria', 'Admin']}>
+                <IntegracaoPage />
               </ProtectedRoute>
             } />
             <Route path="/sst/tv" element={
