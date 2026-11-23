@@ -1,0 +1,13 @@
+# Documentação — Gestão Totalsafety
+
+Sistema interno da Ecosafety para gestão de **SST e saúde ocupacional** dos clientes (título do app: "Sistema IPA — Gestão de Saúde Ocupacional").
+
+| Documento | Conteúdo |
+|---|---|
+| [Visão geral](visao-geral.md) | o que o sistema faz, stack, rotas, acesso por setor/papel, organização do código |
+| [Banco de dados](banco-de-dados.md) | tabelas, relações, funções, triggers, storage e a diferença entre os scripts SQL e o banco de produção |
+| [API e serviços](api-e-servicos.md) | funções da Vercel (`api/`), serviços do front, variáveis de ambiente |
+| [Integração SGG](integracao-sgg.md) | aba Integração (PGR/PCMSO → SGG) |
+| [Backup do banco](backup.md) | como fazer e restaurar o backup do Supabase |
+
+Leitura do código e do banco feita em 2026-11-23 (commit `93bf831`).
