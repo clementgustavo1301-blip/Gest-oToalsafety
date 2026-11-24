@@ -6,6 +6,7 @@ import { EtapaAvaliacoes } from './etapas/EtapaAvaliacoes'
 import { EtapaCargos } from './etapas/EtapaCargos'
 import { EtapaCatalogos } from './etapas/EtapaCatalogos'
 import { EtapaDocumentos } from './etapas/EtapaDocumentos'
+import { EtapaFuncionarios } from './etapas/EtapaFuncionarios'
 import { EtapaLog } from './etapas/EtapaLog'
 import { EtapaRecomendacoes } from './etapas/EtapaRecomendacoes'
 import { EtapaSetores } from './etapas/EtapaSetores'
@@ -15,6 +16,7 @@ const ETAPAS = [
   { id: 'docs', nome: 'Documentos' },
   { id: 'setores', nome: 'Setores' },
   { id: 'cargos', nome: 'Cargos' },
+  { id: 'funcionarios', nome: 'Funcionários' },
   { id: 'riscos', nome: 'Riscos (modelo)' },
   { id: 'avaliacoes', nome: 'Avaliação de riscos' },
   { id: 'exames', nome: 'Exames (modelo)' },
@@ -41,7 +43,8 @@ export default function IntegracaoApp() {
     cnpj && setConfig((c) => ({ ...c, empresaVinculada: { ...c.empresaVinculada, [cnpj]: id } }))
   const [ajudaEscopo, setAjudaEscopo] = useState(false)
 
-  const precisaDados = etapa !== 'docs' && etapa !== 'log'
+  // Funcionários usa a própria ficha (com a empresa dela), não depende do PGR carregado
+  const precisaDados = etapa !== 'docs' && etapa !== 'log' && etapa !== 'funcionarios'
   const precisaSgg = ['setores', 'cargos', 'avaliacoes', 'recomendacoes'].includes(etapa)
   const semVinculo = precisaSgg && !!d && !idSgg
 
@@ -134,6 +137,7 @@ export default function IntegracaoApp() {
               }
             />}
           {etapa === 'log' && <EtapaLog />}
+          {etapa === 'funcionarios' && <EtapaFuncionarios dados={d} config={config} setConfig={setConfig} />}
           {precisaDados && dados.isPending && <Carregando />}
           {precisaDados && (dados.isError || (dados.isSuccess && !d)) && (
             <Card titulo="Nenhum documento carregado">

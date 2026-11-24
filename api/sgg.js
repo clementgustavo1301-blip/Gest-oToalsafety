@@ -19,6 +19,7 @@ export const RECURSOS = {
   cargo: ['GET', 'POST', 'PUT'],
   avaliacao_de_riscos: ['GET', 'POST'],
   recomendacao_de_exames: ['GET', 'POST'],
+  funcionario: ['GET', 'POST'],
 };
 
 const SETORES_LIBERADOS = ['SST', 'Diretoria', 'Admin'];

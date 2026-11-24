@@ -6,7 +6,7 @@ Aba **Integração SGG** (`/integracao`), para SST, Diretoria/Admin e IPA. Entro
 
 ## O que faz
 Lê o **PGR** e o **PCMSO** em PDF (formatos Sistema ESO e Vida Care) **no navegador** e:
-1. cadastra no **SGG** (app.sgg.net.br, API v3) setores, cargos (com vínculo ao setor) e recomendação de exames;
+1. cadastra no **SGG** (app.sgg.net.br, API v3) setores, cargos (com vínculo ao setor), **funcionários** (pela ficha de registro dos empregados) e recomendação de exames;
 2. gera as planilhas de importação do SGG: modelo de riscos, exames complementares e avaliação de riscos.
 
 Nada é gravado sem revisão e confirmação na tela. Os dados lidos ficam no navegador (localStorage), não no Supabase.
@@ -21,13 +21,16 @@ Nada é gravado sem revisão e confirmação na tela. Os dados lidos ficam no na
 ## Como o SGG é chamado
 O SGG não aceita chamada direta do navegador e a chave não pode ir para o browser. A tela chama `/api/sgg?sgg_recurso=<recurso>&…` com o token de login do Supabase, e a função:
 1. confere o login e se o usuário tem vínculo aprovado em SST, Diretoria ou Admin (ou papel Admin / setor IPA);
-2. aceita só `empresa`, `setor`, `cargo`, `avaliacao_de_riscos` e `recomendacao_de_exames`, com os métodos que a aba usa — **nunca DELETE**;
+2. aceita só `empresa`, `setor`, `cargo`, `funcionario`, `avaliacao_de_riscos` e `recomendacao_de_exames`, com os métodos que a aba usa — **nunca DELETE**;
 3. envia ao SGG com a chave `SGG_API_KEY`.
 
 Respostas da função: `L401` sem login ou sessão expirada · `L403` sem vínculo que libere · `C500` variável faltando na Vercel · `R400` recurso ou método não permitido.
 
 ## Configuração
 Vercel → `SGG_API_KEY` (Production e Preview). Também usa `VITE_SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`, que as outras funções já usam.
+
+## Funcionários
+Etapa depois de Cargos. Lê a ficha de registro (PDF; pode ter várias empresas). Como a ficha não traz sexo nem setor: o **setor** vem do cargo no SGG; o **sexo** é sugerido pelo primeiro nome e, sem palpite, fica **masculino** (marcado para conferir). Funcionário com CPF já cadastrado na empresa não é enviado. Detalhes no [README da pasta](../src/integracao/README.md).
 
 ## Limites conhecidos do SGG
 - **Avaliação de riscos pela API**: a chave atual não tem permissão (S006). Use a planilha de avaliação gerada na etapa 5 (Importar de EXCEL no SGG).

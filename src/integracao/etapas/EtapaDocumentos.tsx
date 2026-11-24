@@ -221,7 +221,7 @@ export function EtapaDocumentos({
 }
 
 /** Vários cadastros no SGG com o mesmo CNPJ (ex.: programas diferentes, nome fantasia distinto): o usuário escolhe. */
-function EscolhaCadastro({
+export function EscolhaCadastro({
   cadastros,
   idSgg,
   onVincular,
@@ -274,7 +274,7 @@ function EscolhaCadastro({
 }
 
 /** Seletor de PDF com área clicável/arrastável e nome do arquivo escolhido. */
-function ArquivoPdf({
+export function ArquivoPdf({
   rotulo,
   arquivo,
   onArquivo,
