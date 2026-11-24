@@ -4,8 +4,9 @@
  */
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import type { Dados } from '../types'
+import type { Dados, FichaFuncionario } from '../types'
 import { ehEcosafety, ehSistemaEso, gerarEso } from './eso'
+import { ehFichaRegistro, lerFichas } from './ficha'
 import { lerPaginas, type Pagina } from './texto'
 import { ehVidaCare, gerarVidaCare } from './vidacare'
 
@@ -29,4 +30,13 @@ export async function lerDocumentos(pgr: File, pcmso: File): Promise<Dados> {
   }
   if (ehSistemaEso(p1) && ehSistemaEso(p2)) return { ...gerarEso(p1, p2), emissor_ecosafety: ehEcosafety(p1) }
   throw new Error('Formato não reconhecido. Aceitos: PGR/PCMSO do Sistema ESO e da Vida Care.')
+}
+
+/** Ficha de registro dos empregados (uma página por funcionário; pode ter várias empresas). */
+export async function lerFichaRegistro(arquivo: File): Promise<FichaFuncionario[]> {
+  const p = await paginas(arquivo)
+  if (!ehFichaRegistro(p)) throw new Error('Não parece uma "Ficha de registro dos empregados".')
+  const fichas = lerFichas(p)
+  if (!fichas.length) throw new Error('Nenhum funcionário encontrado na ficha.')
+  return fichas
 }

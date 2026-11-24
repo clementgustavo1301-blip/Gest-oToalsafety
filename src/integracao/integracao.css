@@ -451,3 +451,9 @@
 .integracao .campos-modelo.largo { grid-template-columns: 1fr; }
 .integracao .campos-modelo .campo { font-size: 13px; }
 .integracao .campos-modelo .inp { min-width: 0; }
+
+/* Funcionários: coluna sexo */
+.integracao .inp-curto { min-width: 64px; width: 64px; }
+.integracao .sexo-cel { display: flex; flex-direction: column; gap: 2px; }
+.integracao .conf-media { color: #8a5a00; }
+.integracao .conf-baixa { color: var(--red); }

@@ -131,6 +131,50 @@ export interface SggRecomendacao {
   periodicidade?: string
 }
 
+export interface SggFuncionario {
+  id_funcionario: string
+  id_empresa: string
+  CPF: string
+  nome: string
+  sexo?: string
+  id_cargo?: string
+  cargo?: string
+  CBO?: string
+  id_setor?: string | number
+  setor?: string
+  situacao?: string
+}
+
+/** Uma página da "Ficha de registro dos empregados" (pdf/ficha.ts). Datas em dd/mm/aaaa. */
+export interface FichaFuncionario {
+  pagina: number
+  numero_ficha?: string
+  empresa: string
+  empresa_cnpj: string
+  nome: string
+  /** só dígitos */
+  cpf: string
+  ctps?: string
+  /** PIS/NIT, só dígitos */
+  nit?: string
+  /** matrícula eSocial */
+  matricula?: string
+  data_admissao?: string
+  data_nascimento?: string
+  naturalidade?: string
+  funcao: string
+  cbo: string
+  nome_mae?: string
+  nome_pai?: string
+  estado_civil?: string
+  logradouro?: string
+  numero?: string
+  bairro?: string
+  cidade?: string
+  cep?: string
+  data_rescisao?: string
+}
+
 export interface SggEmpresa {
   id_empresa: string
   nome: string

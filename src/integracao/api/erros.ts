@@ -54,9 +54,22 @@ export const DICAS: Record<string, string> = {
   D29009: 'Exame não existe no SGG — cadastre-o (etapa 6 Exames → modelo_exames_complementares.xls) ou ajuste o nome.',
   D29025: 'Periodicidade deve ser de 1 a 12.',
   D29031: 'O cargo não está vinculado a esse setor no SGG.',
+  // funcionário
+  D4005: 'Data de admissão inválida (formato aaaa-mm-dd).',
+  D4007: 'Data de nascimento inválida (formato aaaa-mm-dd).',
+  D4009: 'Sexo inválido: use M ou F.',
+  D4010: 'NIT (PIS) inválido — confira o número na ficha.',
+  D4012: 'Matrícula eSocial já usada por outro funcionário da empresa no SGG.',
+  D4016: 'Faltou o cargo — escolha o cargo do SGG na linha.',
+  D4017: 'Faltou o setor — escolha o setor do SGG na linha.',
+  D4018: 'Setor não cadastrado para esta empresa no SGG (etapa Setores).',
+  D4019: 'Cargo não cadastrado para esta empresa no SGG (etapa Cargos).',
+  D4020: 'Há mais de um setor com esse nome no SGG.',
+  D4031: 'Há mais de um cargo com esses dados no SGG — escolha o cargo na linha.',
 }
 
-/** "Já cadastrado": não é falha — o item já existe no SGG. */
-export const JA_EXISTE = new Set(['D3006', 'D3024', 'D29029', 'D29032', 'D40017'])
+/** "Já cadastrado": não é falha — o item já existe no SGG.
+ *  D4021 = CPF+admissão já cadastrados; D4026 = matrícula, CPF e NIT já de funcionário em atividade. */
+export const JA_EXISTE = new Set(['D3006', 'D3024', 'D29029', 'D29032', 'D40017', 'D4021', 'D4026'])
 
 export const dica = (codigo?: string) => (codigo ? DICAS[codigo] : undefined)

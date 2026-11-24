@@ -2,8 +2,8 @@ import { idEmpresa } from '../lib/plano'
 import { dica, JA_EXISTE } from './erros'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import type { Dados, SggAvaliacao, SggCargo, SggEmpresa, SggRecomendacao, SggSetor } from '../types'
-import { carregarDados } from './local'
+import type { Dados, SggAvaliacao, SggCargo, SggEmpresa, SggFuncionario, SggRecomendacao, SggSetor } from '../types'
+import { carregarDados, carregarFichas } from './local'
 import { SggErro, sggListar, sggPost, sggPut } from './sgg'
 
 export const chaves = {
@@ -44,6 +44,22 @@ export function useSggEstado(d?: Dados) {
     ...opts,
   })
   return { setores, cargos, avaliacoes, recomendacoes }
+}
+
+export const useFichas = () => useQuery({ queryKey: ['local', 'fichas'], queryFn: carregarFichas, retry: false })
+
+/** Setores, cargos e funcionários de uma empresa do SGG (etapa Funcionários; empresa vem da ficha). */
+export function useSggPessoal(emp?: string) {
+  const opts = { enabled: !!emp, staleTime: 5 * 60_000 }
+  const e = emp ?? ''
+  const setores = useQuery({ queryKey: chaves.sgg('setor', e), queryFn: listar<SggSetor>('setor', { id_empresa: e }), ...opts })
+  const cargos = useQuery({ queryKey: chaves.sgg('cargo', e), queryFn: listar<SggCargo>('cargo', { id_empresa: e }), ...opts })
+  const funcionarios = useQuery({
+    queryKey: chaves.sgg('funcionario', e),
+    queryFn: listar<SggFuncionario>('funcionario', { id_empresa: e }),
+    ...opts,
+  })
+  return { setores, cargos, funcionarios }
 }
 
 export interface Resultado {

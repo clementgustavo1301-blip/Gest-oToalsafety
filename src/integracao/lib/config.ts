@@ -23,6 +23,10 @@ export interface Config {
   textoAgente: Record<string, TextoAgente>
   /** agente -> {coluna do modelo_riscos.xls: valor} editado na etapa 4 (Riscos); vazio = valor gerado do PGR */
   modeloAgente: Record<string, Record<string, string>>
+  /** etapa Funcionários — escolhas por CPF (só dígitos): sexo, cargo e setor do SGG; vazio = sugestão */
+  funcSexo: Record<string, 'M' | 'F'>
+  funcCargo: Record<string, string>
+  funcSetor: Record<string, string>
 }
 
 export interface TextoAgente {
@@ -52,6 +56,9 @@ export const CONFIG_PADRAO: Config = {
   localSetor: {},
   textoAgente: {},
   modeloAgente: {},
+  funcSexo: {},
+  funcCargo: {},
+  funcSetor: {},
 }
 
 const CHAVE = 'ipaplus.config.v1'

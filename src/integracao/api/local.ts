@@ -2,7 +2,7 @@
  * Dados lidos dos PDFs, guardados no próprio navegador (localStorage). Não há servidor para os PDFs:
  * a leitura é feita no navegador (src/pdf) e só as chamadas ao SGG passam pelo servidor.
  */
-import type { Dados } from '../types'
+import type { Dados, FichaFuncionario } from '../types'
 
 const CHAVE_DADOS = 'ipaplus.dados.v1'
 const CHAVE_META = 'ipaplus.meta.v1'
@@ -42,6 +42,38 @@ export async function processarPdfs(pgr: File, pcmso: File): Promise<Dados> {
     throw new Error('Não foi possível guardar os dados no navegador (armazenamento cheio ou bloqueado).')
   }
   return dados
+}
+
+// ---- Ficha de registro dos empregados (etapa Funcionários). Dados pessoais: ficam só neste navegador.
+const CHAVE_FICHAS = 'ipaplus.fichas.v1'
+
+export interface FichasSalvas {
+  arquivo: string
+  lidoEm: string
+  fichas: FichaFuncionario[]
+}
+
+export async function carregarFichas(): Promise<FichasSalvas | null> {
+  return ler<FichasSalvas>(CHAVE_FICHAS)
+}
+
+export async function processarFicha(arquivo: File): Promise<FichasSalvas> {
+  const { lerFichaRegistro } = await import('../pdf')
+  const salvo = { arquivo: arquivo.name, lidoEm: new Date().toISOString(), fichas: await lerFichaRegistro(arquivo) }
+  try {
+    localStorage.setItem(CHAVE_FICHAS, JSON.stringify(salvo))
+  } catch {
+    throw new Error('Não foi possível guardar a ficha no navegador (armazenamento cheio ou bloqueado).')
+  }
+  return salvo
+}
+
+export async function limparFichas() {
+  try {
+    localStorage.removeItem(CHAVE_FICHAS)
+  } catch {
+    /* armazenamento indisponível */
+  }
 }
 
 export async function limparImportacao() {
