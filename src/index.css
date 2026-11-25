@@ -1792,6 +1792,9 @@ table tbody tr:last-child td {
 }
 
 .company-chat__filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   padding: 0.28rem 0.6rem;
   border-radius: var(--radius-sm);
   font-size: 0.72rem;
@@ -1807,6 +1810,130 @@ table tbody tr:last-child td {
 .company-chat__filter-btn.is-active {
   color: var(--primary);
   background: var(--primary-light);
+}
+
+.company-chat__filter-btn.is-todo.is-active {
+  color: var(--warning);
+  background: var(--warning-light);
+}
+
+.company-chat__filter-btn.is-done.is-active {
+  color: var(--success);
+  background: var(--success-light);
+}
+
+.company-chat__filter-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  flex-shrink: 0;
+}
+
+.company-chat__task-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem 1.25rem;
+  background: var(--surface-hover);
+  border-bottom: 1px solid var(--border);
+}
+
+.company-chat__task-bar-info {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.company-chat__task-bar-title {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.company-chat__task-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.58rem;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  transition: var(--transition);
+}
+
+.company-chat__task-pill.is-todo:hover,
+.company-chat__task-pill.is-todo.is-active {
+  color: var(--warning);
+  background: var(--warning-light);
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
+}
+
+.company-chat__task-pill.is-done:hover,
+.company-chat__task-pill.is-done.is-active {
+  color: var(--success);
+  background: var(--success-light);
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+}
+
+.company-chat__task-new-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.24rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--warning);
+  background: var(--warning-light);
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, var(--border));
+  transition: var(--transition);
+}
+
+.company-chat__task-new-btn:hover {
+  background: var(--warning);
+  color: #ffffff;
+  border-color: var(--warning);
+}
+
+.company-chat__sync-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 1.25rem;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  background: var(--warning-light);
+  border-bottom: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border));
+}
+
+.company-chat__sync-notice code {
+  padding: 0.08rem 0.35rem;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: 0.7rem;
+}
+
+.company-chat__sync-notice button {
+  display: inline-flex;
+  color: var(--text-secondary);
+  padding: 0.18rem;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.company-chat__sync-notice button:hover {
+  color: var(--text-primary);
+  background: var(--surface);
 }
 
 .company-chat__toolbar-actions {
@@ -2014,6 +2141,15 @@ table tbody tr:last-child td {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--warning) 20%, transparent);
 }
 
+.company-chat__bubble.is-pending-task {
+  border-left: 3px solid var(--warning);
+}
+
+.company-chat__bubble.is-resolved-task {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+  background: color-mix(in srgb, var(--success) 8%, var(--surface));
+}
+
 .company-chat__bubble-head {
   display: flex;
   align-items: center;
@@ -2068,6 +2204,11 @@ table tbody tr:last-child td {
 .company-chat__tag--pendencia {
   color: var(--warning);
   background: var(--warning-light);
+}
+
+.company-chat__tag--done {
+  color: var(--success);
+  background: var(--success-light);
 }
 
 .company-chat__tag--documento {
@@ -2290,6 +2431,74 @@ table tbody tr:last-child td {
   color: #ffffff;
 }
 
+.company-chat__task-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.55rem;
+  padding-top: 0.48rem;
+  border-top: 1px dashed color-mix(in srgb, var(--warning) 35%, var(--border));
+}
+
+.company-chat__task-footer.is-done {
+  border-top-color: color-mix(in srgb, var(--success) 38%, var(--border));
+}
+
+.company-chat__task-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--warning);
+}
+
+.company-chat__task-footer.is-done .company-chat__task-status {
+  color: var(--success);
+}
+
+.company-chat__task-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.24rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  transition: var(--transition);
+}
+
+.company-chat__task-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.company-chat__task-btn.is-mark-done {
+  color: var(--success);
+  background: var(--success-light);
+  border: 1px solid color-mix(in srgb, var(--success) 42%, var(--border));
+}
+
+.company-chat__task-btn.is-mark-done:hover:not(:disabled) {
+  color: #ffffff;
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.company-chat__task-btn.is-reopen {
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.company-chat__task-btn.is-reopen:hover:not(:disabled) {
+  color: var(--warning);
+  background: var(--warning-light);
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
+}
+
 .company-chat__msg-actions {
   display: flex;
   align-items: center;
@@ -2319,6 +2528,11 @@ table tbody tr:last-child td {
 .company-chat__msg-actions button:hover {
   color: var(--primary);
   background: var(--surface-hover);
+}
+
+.company-chat__msg-actions button.is-complete-action:hover {
+  color: var(--success);
+  background: var(--success-light);
 }
 
 .company-chat__msg-actions button.is-danger:hover {
@@ -2744,6 +2958,8 @@ table tbody tr:last-child td {
 
 @media (max-width: 767px) {
   .company-chat__header,
+  .company-chat__task-bar,
+  .company-chat__sync-notice,
   .company-chat__messages,
   .company-chat__composer {
     padding-inline: 0.85rem;

@@ -11,6 +11,11 @@ import {
   Edit2,
   Trash2,
   Check,
+  CheckCircle2,
+  Circle,
+  RotateCcw,
+  ListTodo,
+  Plus,
   RefreshCw,
   AlertTriangle,
   ClipboardCheck,
@@ -35,6 +40,7 @@ import {
   doesMessageMentionUser,
   sendCompanyMessage,
   updateCompanyMessage,
+  toggleCompanyMessageResolved,
   deleteCompanyMessage,
   subscribeToCompanyMessages,
   markCompanyChatAsRead,
@@ -47,7 +53,7 @@ const ACCEPTED_ATTACHMENT_TYPES =
 const CATEGORY_OPTIONS = [
   { id: 'geral', label: 'Mensagem', shortLabel: 'Geral' },
   { id: 'visita', label: 'Visita Técnica', shortLabel: 'Visita' },
-  { id: 'pendencia', label: 'Pendência / Alerta', shortLabel: 'Pendência' },
+  { id: 'pendencia', label: 'Pendência / Tarefa', shortLabel: 'Pendência' },
   { id: 'documento', label: 'Documento / Laudo', shortLabel: 'Documento' },
 ];
 
@@ -105,6 +111,15 @@ function formatTime(isoDate) {
   const date = new Date(isoDate);
   if (Number.isNaN(date.getTime())) return '';
   return format(date, 'HH:mm');
+}
+
+function formatResolvedTimestamp(isoDate) {
+  if (!isoDate) return '';
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '';
+  if (isToday(date)) return `hoje às ${format(date, 'HH:mm')}`;
+  if (isYesterday(date)) return `ontem às ${format(date, 'HH:mm')}`;
+  return format(date, "dd/MM 'às' HH:mm", { locale: ptBR });
 }
 
 function isImageFile(nameOrPath = '') {
@@ -196,6 +211,8 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
   const [editingId, setEditingId] = useState(null);
   const [editingText, setEditingText] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [togglingResolvedIds, setTogglingResolvedIds] = useState(() => new Set());
+  const [localSyncNotice, setLocalSyncNotice] = useState(false);
 
   const [filterCategory, setFilterCategory] = useState('all');
   const [showSearch, setShowSearch] = useState(false);
@@ -354,7 +371,20 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
         }
       },
       onUpdate: (updated) => {
-        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== updated.id) return m;
+            if (!updated.hasResolutionSchema && m.resolvedAt) {
+              return {
+                ...updated,
+                resolvedAt: m.resolvedAt,
+                resolvedBy: m.resolvedBy,
+                resolvedByName: m.resolvedByName,
+              };
+            }
+            return updated;
+          })
+        );
       },
       onDelete: (deletedId) => {
         setMessages((prev) => prev.filter((m) => m.id !== deletedId));
@@ -727,6 +757,65 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
     }
   };
 
+  const handleToggleResolved = async (msg) => {
+    if (!msg?.id || togglingResolvedIds.has(msg.id)) return;
+    const nextResolved = !msg.resolvedAt;
+
+    setErrorMsg('');
+    setTogglingResolvedIds((prev) => {
+      const next = new Set(prev);
+      next.add(msg.id);
+      return next;
+    });
+
+    try {
+      const result = await toggleCompanyMessageResolved({
+        messageId: msg.id,
+        companyId,
+        resolved: nextResolved,
+        userId: currentUserId,
+        userName: authorName,
+      });
+
+      if (result.message) {
+        setMessages((prev) => prev.map((m) => (m.id === result.message.id ? result.message : m)));
+      } else if (result.fallbackPatch) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msg.id
+              ? {
+                  ...m,
+                  resolvedAt: result.fallbackPatch.resolvedAt,
+                  resolvedBy: result.fallbackPatch.resolvedBy,
+                  resolvedByName: result.fallbackPatch.resolvedByName,
+                }
+              : m
+          )
+        );
+      }
+
+      if (!result.persistedToDb) {
+        setLocalSyncNotice(true);
+      }
+    } catch (err) {
+      console.error('Erro ao atualizar status da pendência:', err);
+      setErrorMsg(err?.message || 'Não foi possível atualizar o status da pendência.');
+    } finally {
+      setTogglingResolvedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(msg.id);
+        return next;
+      });
+    }
+  };
+
+  const handleStartNewTask = () => {
+    setCategory('pendencia');
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+    });
+  };
+
   const jumpToMessage = useCallback((targetId) => {
     if (!targetId) return;
     const el = document.getElementById(`company-msg-${targetId}`);
@@ -812,10 +901,14 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
   }, [messages]);
 
   const categoryCounts = useMemo(() => {
-    const counts = { visita: 0, pendencia: 0, documento: 0 };
+    const counts = { visita: 0, aFazer: 0, feitas: 0, documento: 0 };
     messages.forEach((m) => {
       if (m.category === 'visita') counts.visita += 1;
-      if (m.category === 'pendencia') counts.pendencia += 1;
+      if (m.resolvedAt) {
+        counts.feitas += 1;
+      } else if (m.category === 'pendencia') {
+        counts.aFazer += 1;
+      }
       if (m.category === 'documento' || m.attachmentPath) counts.documento += 1;
     });
     return counts;
@@ -824,7 +917,11 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
   const filteredMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return messages.filter((msg) => {
-      if (filterCategory === 'documento') {
+      if (filterCategory === 'a_fazer') {
+        if (msg.category !== 'pendencia' || Boolean(msg.resolvedAt)) return false;
+      } else if (filterCategory === 'feitas') {
+        if (!msg.resolvedAt) return false;
+      } else if (filterCategory === 'documento') {
         if (msg.category !== 'documento' && !msg.attachmentPath) return false;
       } else if (filterCategory !== 'all' && msg.category !== filterCategory) {
         return false;
@@ -919,17 +1016,27 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
             </button>
             <button
               type="button"
+              className={`company-chat__filter-btn is-todo ${filterCategory === 'a_fazer' ? 'is-active' : ''}`}
+              onClick={() => setFilterCategory('a_fazer')}
+              title="Pendências e tarefas em aberto"
+            >
+              {categoryCounts.aFazer > 0 && <span className="company-chat__filter-dot" aria-hidden="true" />}
+              A fazer ({categoryCounts.aFazer})
+            </button>
+            <button
+              type="button"
+              className={`company-chat__filter-btn is-done ${filterCategory === 'feitas' ? 'is-active' : ''}`}
+              onClick={() => setFilterCategory('feitas')}
+              title="Pendências e tarefas marcadas como feitas"
+            >
+              Feitas ({categoryCounts.feitas})
+            </button>
+            <button
+              type="button"
               className={`company-chat__filter-btn ${filterCategory === 'visita' ? 'is-active' : ''}`}
               onClick={() => setFilterCategory('visita')}
             >
               Visitas ({categoryCounts.visita})
-            </button>
-            <button
-              type="button"
-              className={`company-chat__filter-btn ${filterCategory === 'pendencia' ? 'is-active' : ''}`}
-              onClick={() => setFilterCategory('pendencia')}
-            >
-              Pendências ({categoryCounts.pendencia})
             </button>
             <button
               type="button"
@@ -969,6 +1076,62 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
           </div>
         </div>
       </div>
+
+      {/* Faixa de Resumo de Tarefas / Pendências */}
+      {(categoryCounts.aFazer > 0 ||
+        categoryCounts.feitas > 0 ||
+        filterCategory === 'a_fazer' ||
+        filterCategory === 'feitas') && (
+        <div className="company-chat__task-bar">
+          <div className="company-chat__task-bar-info">
+            <ListTodo size={14} color="var(--primary)" />
+            <span className="company-chat__task-bar-title">Tarefas e Pendências:</span>
+            <button
+              type="button"
+              className={`company-chat__task-pill is-todo ${filterCategory === 'a_fazer' ? 'is-active' : ''}`}
+              onClick={() => setFilterCategory(filterCategory === 'a_fazer' ? 'all' : 'a_fazer')}
+            >
+              <Circle size={11} />
+              A fazer ({categoryCounts.aFazer})
+            </button>
+            <button
+              type="button"
+              className={`company-chat__task-pill is-done ${filterCategory === 'feitas' ? 'is-active' : ''}`}
+              onClick={() => setFilterCategory(filterCategory === 'feitas' ? 'all' : 'feitas')}
+            >
+              <CheckCircle2 size={11} />
+              Feitas ({categoryCounts.feitas})
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="company-chat__task-new-btn"
+            onClick={handleStartNewTask}
+          >
+            <Plus size={13} />
+            Nova pendência
+          </button>
+        </div>
+      )}
+
+      {/* Aviso discreto caso a migração SQL de conclusão ainda não tenha sido executada */}
+      {localSyncNotice && (
+        <div className="company-chat__sync-notice" role="status">
+          <span>
+            Status salvo localmente neste navegador. Para sincronizar tarefas concluídas com toda a
+            equipe em tempo real, execute o script atualizado <code>supabase/company_chat.sql</code>{' '}
+            no SQL Editor do Supabase.
+          </span>
+          <button
+            type="button"
+            onClick={() => setLocalSyncNotice(false)}
+            aria-label="Fechar aviso"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Barra de Busca */}
       {showSearch && (
@@ -1029,12 +1192,20 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
                 <h3>
                   {messages.length === 0
                     ? 'Nenhuma mensagem registrada nesta empresa'
-                    : 'Nenhuma mensagem encontrada para este filtro'}
+                    : filterCategory === 'a_fazer'
+                      ? 'Nenhuma pendência em aberto'
+                      : filterCategory === 'feitas'
+                        ? 'Nenhuma tarefa concluída ainda'
+                        : 'Nenhuma mensagem encontrada para este filtro'}
                 </h3>
                 <p>
                   {messages.length === 0
                     ? 'Alinhe visitas técnicas, pendências de NR, entregas de documentos ou observações operacionais com a equipe.'
-                    : 'Tente limpar a busca ou selecionar "Todas" para visualizar todo o histórico.'}
+                    : filterCategory === 'a_fazer'
+                      ? 'Todas as pendências foram concluídas ou ainda não há nenhuma tarefa cadastrada. Clique em "Pendência / Tarefa" abaixo para registrar uma nova.'
+                      : filterCategory === 'feitas'
+                        ? 'Marque qualquer pendência ou mensagem como feita para acompanhar o histórico de tarefas concluídas aqui.'
+                        : 'Tente limpar a busca ou selecionar "Todas" para visualizar todo o histórico.'}
                 </p>
               </div>
             ) : (
@@ -1052,6 +1223,9 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
                 const avatarColor = getAvatarColor(msg.userId || msg.authorName);
                 const mentionsCurrentUser =
                   !isOwn && doesMessageMentionUser(msg, currentUserId, authorName);
+                const isTask = msg.category === 'pendencia';
+                const isResolved = Boolean(msg.resolvedAt);
+                const isTogglingResolved = togglingResolvedIds.has(msg.id);
 
                 return (
                   <React.Fragment key={msg.id}>
@@ -1080,6 +1254,8 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
                       <div
                         className={`company-chat__bubble ${isOwn ? 'is-own' : ''} ${
                           mentionsCurrentUser ? 'is-mentioning-me' : ''
+                        } ${isTask && !isResolved ? 'is-pending-task' : ''} ${
+                          isResolved ? 'is-resolved-task' : ''
                         }`}
                       >
                         {/* Cabeçalho da Mensagem */}
@@ -1093,11 +1269,23 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
                                 {[msg.authorSector, msg.authorRole].filter(Boolean).join(' • ')}
                               </span>
                             )}
-                            {msg.category !== 'geral' && (
-                              <span className={`company-chat__tag ${categoryInfo.className}`}>
-                                {CategoryIcon && <CategoryIcon size={11} />}
-                                {categoryInfo.label}
+                            {isResolved ? (
+                              <span className="company-chat__tag company-chat__tag--done">
+                                <CheckCircle2 size={11} />
+                                {isTask ? 'Pendência feita' : 'Feita'}
                               </span>
+                            ) : isTask ? (
+                              <span className="company-chat__tag company-chat__tag--pendencia">
+                                <AlertTriangle size={11} />
+                                Pendência • A fazer
+                              </span>
+                            ) : (
+                              msg.category !== 'geral' && (
+                                <span className={`company-chat__tag ${categoryInfo.className}`}>
+                                  {CategoryIcon && <CategoryIcon size={11} />}
+                                  {categoryInfo.label}
+                                </span>
+                              )
                             )}
                             {mentionsCurrentUser && (
                               <span className="company-chat__tag company-chat__tag--mention">
@@ -1236,9 +1424,70 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
                           </>
                         )}
 
+                        {/* Barra de Conclusão da Pendência / Tarefa */}
+                        {editingId !== msg.id && (isTask || isResolved) && (
+                          <div className={`company-chat__task-footer ${isResolved ? 'is-done' : ''}`}>
+                            <span className="company-chat__task-status">
+                              {isResolved ? (
+                                <>
+                                  <CheckCircle2 size={13} />
+                                  <span>
+                                    Feita
+                                    {msg.resolvedByName ? ` por ${msg.resolvedByName}` : ''}
+                                    {msg.resolvedAt ? ` • ${formatResolvedTimestamp(msg.resolvedAt)}` : ''}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <Circle size={12} />
+                                  <span>A fazer</span>
+                                </>
+                              )}
+                            </span>
+
+                            <button
+                              type="button"
+                              className={`company-chat__task-btn ${isResolved ? 'is-reopen' : 'is-mark-done'}`}
+                              onClick={() => handleToggleResolved(msg)}
+                              disabled={isTogglingResolved}
+                            >
+                              {isTogglingResolved ? (
+                                <Loader2 size={12} className="spin" />
+                              ) : isResolved ? (
+                                <RotateCcw size={12} />
+                              ) : (
+                                <CheckCircle2 size={13} />
+                              )}
+                              <span>
+                                {isTogglingResolved
+                                  ? 'Salvando...'
+                                  : isResolved
+                                    ? 'Reabrir'
+                                    : 'Marcar como feita'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+
                         {/* Ações Rápidas */}
                         {editingId !== msg.id && (
                           <div className="company-chat__msg-actions">
+                            {!isTask && !isResolved && (
+                              <button
+                                type="button"
+                                className="is-complete-action"
+                                onClick={() => handleToggleResolved(msg)}
+                                disabled={isTogglingResolved}
+                                title="Sinalizar como feita"
+                                aria-label="Sinalizar como feita"
+                              >
+                                {isTogglingResolved ? (
+                                  <Loader2 size={13} className="spin" />
+                                ) : (
+                                  <CheckCircle2 size={13} />
+                                )}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {

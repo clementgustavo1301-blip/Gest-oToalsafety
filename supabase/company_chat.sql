@@ -25,12 +25,15 @@ CREATE TABLE IF NOT EXISTS public.company_messages (
     mentioned_user_ids UUID[] NOT NULL DEFAULT '{}',
     mentions JSONB NOT NULL DEFAULT '[]'::jsonb,
     reply_to_id UUID REFERENCES public.company_messages(id) ON DELETE SET NULL,
+    resolved_at TIMESTAMPTZ,
+    resolved_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    resolved_by_name TEXT,
     edited_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Garantir colunas de anexo e menções caso a tabela já exista de versões anteriores
+-- Garantir colunas de anexo, menções e conclusão de pendências caso a tabela já exista de versões anteriores
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachment_path TEXT;
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachment_name TEXT;
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachment_size INTEGER;
@@ -38,6 +41,9 @@ ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachment_original
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachment_mime_type TEXT;
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS mentioned_user_ids UUID[] NOT NULL DEFAULT '{}';
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS mentions JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
+ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS resolved_by UUID REFERENCES auth.users(id) ON DELETE SET NULL;
+ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS resolved_by_name TEXT;
 
 -- Atualizar e garantir constraints de forma idempotente (incluindo categoria 'documento')
 ALTER TABLE public.company_messages
@@ -73,6 +79,9 @@ CREATE INDEX IF NOT EXISTS idx_company_messages_reply_to_id
 
 CREATE INDEX IF NOT EXISTS idx_company_messages_mentioned_users
     ON public.company_messages USING GIN (mentioned_user_ids);
+
+CREATE INDEX IF NOT EXISTS idx_company_messages_company_category_resolved
+    ON public.company_messages (company_id, category, resolved_at);
 
 CREATE INDEX IF NOT EXISTS idx_user_links_user_id_status
     ON public.user_links (user_id, status);
@@ -170,6 +179,63 @@ CREATE POLICY "Authors or admins can delete company messages"
               AND ul.role = 'Admin'
         )
     );
+
+-- 5.1 Função segura (RPC) para qualquer membro aprovado concluir ou reabrir pendências/tarefas
+CREATE OR REPLACE FUNCTION public.toggle_company_message_resolved(
+    p_message_id UUID,
+    p_resolved BOOLEAN,
+    p_resolved_by_name TEXT DEFAULT NULL
+)
+RETURNS public.company_messages
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+    v_uid UUID := auth.uid();
+    v_actor_name TEXT;
+    v_updated public.company_messages;
+BEGIN
+    IF v_uid IS NULL OR NOT EXISTS (
+        SELECT 1 FROM public.user_links ul
+        WHERE ul.user_id = v_uid
+          AND ul.status = 'approved'
+    ) THEN
+        RAISE EXCEPTION 'Apenas usuários aprovados podem atualizar o status de pendências.';
+    END IF;
+
+    IF p_resolved THEN
+        v_actor_name := COALESCE(
+            NULLIF(btrim(p_resolved_by_name), ''),
+            (SELECT p.name FROM public.profiles p WHERE p.id = v_uid),
+            'Técnico'
+        );
+
+        UPDATE public.company_messages
+        SET resolved_at = NOW(),
+            resolved_by = v_uid,
+            resolved_by_name = v_actor_name
+        WHERE id = p_message_id
+        RETURNING * INTO v_updated;
+    ELSE
+        UPDATE public.company_messages
+        SET resolved_at = NULL,
+            resolved_by = NULL,
+            resolved_by_name = NULL
+        WHERE id = p_message_id
+        RETURNING * INTO v_updated;
+    END IF;
+
+    IF v_updated.id IS NULL THEN
+        RAISE EXCEPTION 'Mensagem não encontrada.';
+    END IF;
+
+    RETURN v_updated;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.toggle_company_message_resolved(UUID, BOOLEAN, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.toggle_company_message_resolved(UUID, BOOLEAN, TEXT) TO authenticated;
 
 -- 6. Storage: Bucket 'documents' e políticas RLS para documentos e imagens do chat
 INSERT INTO storage.buckets (id, name, public)

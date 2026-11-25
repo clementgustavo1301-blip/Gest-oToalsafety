@@ -4,6 +4,54 @@ import { compressFileForUpload } from '../utils/fileCompressor';
 
 const LAST_READ_PREFIX = 'ecoclinic_company_chat_read';
 const LOCAL_READ_NOTIF_PREFIX = 'ecoclinic_read_notifications';
+const LOCAL_RESOLVED_PREFIX = 'ecoclinic_company_chat_resolved';
+
+function getLocalResolvedMap(companyId) {
+  if (!companyId) return {};
+  try {
+    const raw = localStorage.getItem(`${LOCAL_RESOLVED_PREFIX}_${companyId}`);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function setLocalResolvedState(companyId, messageId, state) {
+  if (!companyId || !messageId) return;
+  try {
+    const current = getLocalResolvedMap(companyId);
+    if (state) {
+      current[messageId] = state;
+    } else {
+      delete current[messageId];
+    }
+    localStorage.setItem(`${LOCAL_RESOLVED_PREFIX}_${companyId}`, JSON.stringify(current));
+  } catch {
+    // Storage indisponível
+  }
+}
+
+function isResolutionSchemaOrRlsFallbackError(error) {
+  if (!error) return false;
+  const code = String(error.code || '').toUpperCase();
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    code === 'PGRST202' ||
+    code === 'PGRST204' ||
+    code === 'PGRST116' ||
+    code === '42883' ||
+    code === '42703' ||
+    code === '42501' ||
+    msg.includes('toggle_company_message_resolved') ||
+    msg.includes('resolved_at') ||
+    msg.includes('resolved_by') ||
+    msg.includes('schema cache') ||
+    msg.includes('does not exist') ||
+    msg.includes('permission denied') ||
+    msg.includes('row-level security')
+  );
+}
 
 function normalizeText(value = '') {
   return String(value || '')
@@ -60,6 +108,10 @@ export function mapCompanyMessage(row) {
     mentionedUserIds: Array.isArray(row.mentioned_user_ids) ? row.mentioned_user_ids : [],
     mentions: Array.isArray(row.mentions) ? row.mentions : [],
     replyToId: row.reply_to_id || null,
+    resolvedAt: row.resolved_at || null,
+    resolvedBy: row.resolved_by || null,
+    resolvedByName: row.resolved_by_name || '',
+    hasResolutionSchema: Object.prototype.hasOwnProperty.call(row, 'resolved_at'),
     editedAt: row.edited_at || null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -164,7 +216,24 @@ export async function getCompanyMessages(companyId, { limit = 100, beforeCreated
   const rows = data || [];
   const hasMore = rows.length > limit;
   const sliced = hasMore ? rows.slice(0, limit) : rows;
-  const ordered = sliced.reverse().map(mapCompanyMessage).filter(Boolean);
+  const localResolved = getLocalResolvedMap(companyId);
+  const ordered = sliced
+    .reverse()
+    .map((row) => {
+      const mapped = mapCompanyMessage(row);
+      if (!mapped) return null;
+      if (!mapped.hasResolutionSchema && localResolved[mapped.id]) {
+        const local = localResolved[mapped.id];
+        return {
+          ...mapped,
+          resolvedAt: local.resolvedAt || null,
+          resolvedBy: local.resolvedBy || null,
+          resolvedByName: local.resolvedByName || '',
+        };
+      }
+      return mapped;
+    })
+    .filter(Boolean);
 
   return { messages: ordered, hasMore, tableMissing: false, error: null };
 }
@@ -441,6 +510,92 @@ export async function updateCompanyMessage(messageId, newMessage) {
   }
 
   return mapCompanyMessage(data);
+}
+
+export async function toggleCompanyMessageResolved({
+  messageId,
+  companyId,
+  resolved,
+  userId = null,
+  userName = 'Técnico',
+}) {
+  if (!messageId) {
+    throw new Error('Mensagem inválida para atualização.');
+  }
+
+  const nextResolved = Boolean(resolved);
+  const actorName = (userName || 'Técnico').trim();
+  const nowIso = new Date().toISOString();
+
+  // 1. Tenta via RPC segura (permite que qualquer membro aprovado marque/reabra pendências)
+  const rpcRes = await supabase.rpc('toggle_company_message_resolved', {
+    p_message_id: messageId,
+    p_resolved: nextResolved,
+    p_resolved_by_name: actorName,
+  });
+
+  if (!rpcRes.error && rpcRes.data) {
+    const row = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
+    if (row?.id) {
+      setLocalResolvedState(companyId, messageId, null);
+      return {
+        message: mapCompanyMessage(row),
+        fallbackPatch: null,
+        persistedToDb: true,
+      };
+    }
+  }
+
+  if (rpcRes.error && !isResolutionSchemaOrRlsFallbackError(rpcRes.error)) {
+    throw rpcRes.error;
+  }
+
+  // 2. Fallback: tentativa de UPDATE direto caso as colunas existam mas a RPC ainda não foi criada
+  const directRes = await supabase
+    .from('company_messages')
+    .update({
+      resolved_at: nextResolved ? nowIso : null,
+      resolved_by: nextResolved ? userId : null,
+      resolved_by_name: nextResolved ? actorName : null,
+    })
+    .eq('id', messageId)
+    .select()
+    .maybeSingle();
+
+  if (!directRes.error && directRes.data) {
+    setLocalResolvedState(companyId, messageId, null);
+    return {
+      message: mapCompanyMessage(directRes.data),
+      fallbackPatch: null,
+      persistedToDb: true,
+    };
+  }
+
+  if (directRes.error && !isResolutionSchemaOrRlsFallbackError(directRes.error)) {
+    throw directRes.error;
+  }
+
+  // 3. Fallback local caso a migração SQL ainda não tenha sido executada no Supabase
+  const fallbackState = nextResolved
+    ? {
+        resolvedAt: nowIso,
+        resolvedBy: userId || null,
+        resolvedByName: actorName,
+      }
+    : null;
+
+  setLocalResolvedState(companyId, messageId, fallbackState);
+
+  return {
+    message: null,
+    fallbackPatch: {
+      id: messageId,
+      resolvedAt: fallbackState ? fallbackState.resolvedAt : null,
+      resolvedBy: fallbackState ? fallbackState.resolvedBy : null,
+      resolvedByName: fallbackState ? fallbackState.resolvedByName : '',
+    },
+    persistedToDb: false,
+  };
 }
 
 export async function deleteCompanyMessage(messageId, attachmentPath = null) {
