@@ -2,7 +2,7 @@
 // Lê o card pela API do ClickUp (só GET — nada é alterado no ClickUp) e grava igual ao webhook
 // (gravarVenda de clickup-webhook.js): só aceita card "ganho" com Contratação = TOTALSAFETY.
 //
-//   POST /api/clickup-importar   { "link": "https://app.clickup.com/t/36989887/17trt6jg3tb" }
+//   POST /api/clickup-importar   { "link": "https://app.clickup.com/t/90000001/abc123xyz" }
 //
 // Segurança: mesmo controle da Integração SGG — token de login do Supabase (Authorization: Bearer) de usuário
 // com vínculo aprovado em SST, Diretoria ou Admin (ou role Admin / setor IPA).
@@ -45,7 +45,7 @@ export async function POST(request) {
     return resposta(400, { ok: false, erro: 'JSON inválido' });
   }
   const id = idDoLink(link);
-  if (!id) return resposta(400, { ok: false, erro: 'Link do card inválido (ex.: https://app.clickup.com/t/36989887/17trt6jg3tb)' });
+  if (!id) return resposta(400, { ok: false, erro: 'Link do card inválido (ex.: https://app.clickup.com/t/90000001/abc123xyz)' });
 
   const lido = await lerCard(id);
   if (!lido.card) return resposta(lido.status, { ok: false, erro: lido.erro });

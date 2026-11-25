@@ -63,7 +63,7 @@ function Lista() {
           <input
             id="vendas-link"
             className="vendas-inp"
-            placeholder="Cole o link do card (ex.: https://app.clickup.com/t/36989887/17trt6jg3tb)"
+            placeholder="Cole o link do card (ex.: https://app.clickup.com/t/90000001/abc123xyz)"
             value={link}
             onChange={(e) => setLink(e.target.value)}
           />

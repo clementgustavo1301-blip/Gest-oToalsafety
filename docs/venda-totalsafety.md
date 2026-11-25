@@ -23,7 +23,7 @@ A data de **fim do contrato** avisa a renovação — no topo da venda e no cart
 **Não inventar o que já existe no sistema** (decisão do usuário, 2026-11-25): a aba reaproveita as telas e funções do sistema — painel de Entregáveis (`DeliverablesViewer`, com "Registrar Entregável", cartões, Tornar Pendente, editar, anexar PDF), contratos (`contracts`, `AddContractModal`, `addContract`/`updateContract`), funções de `services/storageService.js`, a aba Integração e o agendamento de treinamentos. Só é criado o que não existe (ex.: tabelas da venda, webhook, importação). Quando um componente/função do sistema precisa de algo a mais, entra como **opcional** (ex.: `onlyIds`/`onAdded` no `DeliverablesViewer`, `initial` no `AddContractModal`, datas no `updateContract`), sem mudar o comportamento de sempre.
 
 ## Importar pelo link do card
-Na lista, **Importar do ClickUp**: cola o link do card (ex.: `https://app.clickup.com/t/36989887/17trt6jg3tb`, também aceita `/t/<id>` ou só o id) e a venda abre. `POST /api/clickup-importar` (`api/clickup-importar.js`):
+Na lista, **Importar do ClickUp**: cola o link do card (ex.: `https://app.clickup.com/t/90000001/abc123xyz`, também aceita `/t/<id>` ou só o id) e a venda abre. `POST /api/clickup-importar` (`api/clickup-importar.js`):
 - Exige login com o mesmo acesso da Integração SGG (SST, Diretoria, Admin ou IPA).
 - Lê o card na API do ClickUp — **só GET**, nada é alterado no ClickUp.
 - Mesmas regras do webhook (mesmo `gravarVenda`): só card **ganho** com **Contratação = TOTALSAFETY** (senão explica o motivo); importar de novo atualiza os dados do ClickUp sem duplicar e sem mexer em status/empresa/contrato.

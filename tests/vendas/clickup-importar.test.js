@@ -25,11 +25,11 @@ const pedido = (corpo, token = 'tk') =>
 
 describe('idDoLink', () => {
   it.each([
-    ['https://app.clickup.com/t/36989887/17trt6jg3tb', '17trt6jg3tb'],
-    ['https://app.clickup.com/t/17trt6jg3tb', '17trt6jg3tb'],
-    ['https://app.clickup.com/t/36989887/17trt6jg3tb?comment=1', '17trt6jg3tb'],
-    ['  https://app.clickup.com/t/17trt6jg3tb/  ', '17trt6jg3tb'],
-    ['17trt6jg3tb', '17trt6jg3tb'],
+    ['https://app.clickup.com/t/90000001/abc123xyz', 'abc123xyz'],
+    ['https://app.clickup.com/t/abc123xyz', 'abc123xyz'],
+    ['https://app.clickup.com/t/90000001/abc123xyz?comment=1', 'abc123xyz'],
+    ['  https://app.clickup.com/t/abc123xyz/  ', 'abc123xyz'],
+    ['abc123xyz', 'abc123xyz'],
   ])('%s → %s', (link, id) => expect(idDoLink(link)).toBe(id))
   it.each([[''], [null], ['https://google.com'], ['abc'], ['https://app.clickup.com/v/l/123']])('inválido: %s', (link) =>
     expect(idDoLink(link)).toBeNull())
@@ -75,14 +75,14 @@ describe('POST /api/clickup-importar', () => {
 
   it('sem login → 401 e não consulta o ClickUp', async () => {
     acesso.resultado = [401, 'L401', 'Login necessário']
-    const r = await POST(pedido({ link: '17trt6jg3tb' }, ''))
+    const r = await POST(pedido({ link: 'abc123xyz' }, ''))
     expect(r.status).toBe(401)
     expect((await r.json()).erro).toBe('Login necessário')
     expect(fetch).not.toHaveBeenCalled()
   })
   it('sem acesso → 403 com mensagem da Venda Totalsafety', async () => {
     acesso.resultado = [403, 'L403', 'Sem acesso à Integração SGG']
-    const r = await POST(pedido({ link: '17trt6jg3tb' }))
+    const r = await POST(pedido({ link: 'abc123xyz' }))
     expect(r.status).toBe(403)
     expect((await r.json()).erro).toBe('Sem acesso à Venda Totalsafety')
   })
@@ -96,7 +96,7 @@ describe('POST /api/clickup-importar', () => {
     expect(gravacao.fn).not.toHaveBeenCalled()
   })
   it('card válido → grava e devolve o id da venda', async () => {
-    const r = await POST(pedido({ link: 'https://app.clickup.com/t/36989887/abc123xyz' }))
+    const r = await POST(pedido({ link: 'https://app.clickup.com/t/90000001/abc123xyz' }))
     expect(r.status).toBe(200)
     expect(await r.json()).toEqual({ ok: true, venda_id: 'venda-1', nova: true })
     expect(gravacao.fn.mock.calls[0][1].id).toBe('abc123xyz')
