@@ -85,7 +85,7 @@ export function VendaDetalhe({ id }: { id: string }) {
         ))}
       </nav>
 
-      {passo === 'empresa' && <PassoEmpresa v={v} onPronto={() => setPasso('entregaveis')} />}
+      {passo === 'empresa' && <PassoEmpresa v={v} />}
       {passo === 'entregaveis' && <PassoEntregaveis v={v} onPronto={() => setPasso('sgg')} />}
       {passo === 'sgg' && <PassoSgg v={v} onPronto={() => setPasso('acompanhamento')} />}
       {passo === 'acompanhamento' && <Acompanhamento v={v} />}
@@ -130,7 +130,7 @@ function DadosVenda({ v }: { v: Venda }) {
 }
 
 // ---------------------------------------------------------------- 1. empresa
-function PassoEmpresa({ v, onPronto }: { v: Venda; onPronto: () => void }) {
+function PassoEmpresa({ v }: { v: Venda }) {
   const qc = useQueryClient()
   const lista = useQuery({ queryKey: ['empresas'], queryFn: empresas })
   const gruposQ = useQuery({ queryKey: ['grupos'], queryFn: grupos })
@@ -159,9 +159,6 @@ function PassoEmpresa({ v, onPronto }: { v: Venda; onPronto: () => void }) {
         <p>
           ✓ Venda ligada à empresa <Link to={`/company/${ligada.id}`}>{ligada.name}</Link> ({ligada.cnpj}).
         </p>
-        <button className="btn btn-primary" onClick={onPronto}>
-          Próximo: entregáveis
-        </button>
       </section>
     )
   if (mesmoCnpj)
