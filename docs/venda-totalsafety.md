@@ -4,10 +4,11 @@
 
 Aba **Venda Totalsafety** (`/vendas-totalsafety`, menu para SST, Diretoria/Admin e IPA). Recebe do ClickUp as vendas **ganhas** com **Contratação = TOTALSAFETY** (lista "🤝 Negócios") e organiza o início do cliente:
 
-1. **Empresa** — acha a empresa pelo CNPJ; se não existir, cadastra (com grupo novo ou existente) pelas mesmas funções do sistema.
-2. **Entregáveis** — marca os contratados (lista padrão: PGR, PCMSO, LTCAT…). Os que não existem são criados na empresa; os que **já existem só são ligados à venda — nunca alterados**.
-3. **Integração SGG** — atalho para a aba Integração.
-4. **Acompanhamento ("mini ClickUp")** — cada **entregável** da venda com 3 status (**A fazer / Em andamento / Concluído**), que são o **status real do entregável no sistema** (pendente / em_elaboracao / entregue — "Concluído" grava a data de entrega se estiver vazia), e as datas do documento (emissão, entrega, validade, desde quando está no status). O status da venda é calculado: todos a fazer → A fazer; algum andando → Em andamento; todos concluídos → Concluído. Na venda: a **descrição do card** (formatada), **comentários**, **anexos** (os do card + arquivos enviados) e o histórico de mudanças. A mudança de status só altera `status` e `delivered_date` (não usa o `updateDeliverable` do sistema, que zera a validade de laudos).
+1. **Empresa** — acha a empresa pelo CNPJ; se não existir, cadastra (com grupo novo ou existente) pelas funções do sistema.
+2. **Entregáveis** — o **painel de Entregáveis do sistema** (`DeliverablesViewer`) só com os da venda: "Registrar Entregável" (o mesmo formulário), "Cadastrar em Lote", cartões, Tornar Pendente/Marcar Entregue, editar, anexar PDF. O que for cadastrado ali fica ligado à venda; dá também para ligar entregáveis que a empresa já tem (sem alterá-los).
+3. **Palestra/Treinamento** — o **calendário de treinamentos da empresa** (`TrainingCalendar`, o da aba Calendário) com o "Novo Agendamento na Agenda".
+4. **Integração SGG** — a própria aba Integração, aberta dentro da venda.
+5. **Acompanhamento ("mini ClickUp")** — cada entregável com 3 status (**A fazer / Em andamento / Concluído** = pendente / em_elaboracao / entregue, o status real do sistema; "Concluído" grava a data de entrega se vazia) e, embaixo, os cartões do sistema com as datas. O status da venda é calculado (todos a fazer → A fazer; algum andando → Em andamento; todos concluídos → Concluído). Na venda: descrição do card (formatada), comentários, anexos (os do card + enviados) e histórico.
 
 ## Regra de construção
 **Não inventar o que já existe no sistema** (decisão do usuário, 2026-11-25): a aba reaproveita as telas e funções do sistema — painel de Entregáveis (`DeliverablesViewer`, com "Registrar Entregável", cartões, Tornar Pendente, editar, anexar PDF), funções de `services/storageService.js`, a aba Integração e o agendamento de treinamentos. Só é criado o que não existe (ex.: tabelas da venda, webhook, status por entregável na venda). Quando um componente do sistema precisa de algo a mais, entra como **prop opcional** (ex.: `onlyIds`/`onAdded` no `DeliverablesViewer`), sem mudar o comportamento de sempre.

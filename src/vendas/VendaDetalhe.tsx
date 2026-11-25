@@ -1,9 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowLeftRight, Building2, CheckCircle2, ClipboardCheck, ExternalLink, MessageSquare, Paperclip } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, ArrowLeftRight, Building2, CheckCircle2, ClipboardCheck, ExternalLink, GraduationCap, MessageSquare, Paperclip } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import DeliverablesViewer from '../components/DeliverablesViewer'
+import TrainingCalendar from '../components/TrainingCalendar'
+
+// Integração SGG (aba do sistema) dentro da venda; carregada só quando o passo é aberto
+const IntegracaoPage = lazy(() => import('../integracao/IntegracaoPage'))
 import {
   anexar,
   anexos,
@@ -32,8 +36,9 @@ import { STATUS_VENDA, type Entregavel, type StatusVenda, type Venda } from './t
 const PASSOS = [
   { id: 'empresa', nome: '1. Empresa', icone: Building2 },
   { id: 'entregaveis', nome: '2. Entregáveis', icone: ClipboardCheck },
-  { id: 'sgg', nome: '3. Integração SGG', icone: ArrowLeftRight },
-  { id: 'acompanhamento', nome: '4. Acompanhamento', icone: CheckCircle2 },
+  { id: 'treinamento', nome: '3. Palestra/Treinamento', icone: GraduationCap },
+  { id: 'sgg', nome: '4. Integração SGG', icone: ArrowLeftRight },
+  { id: 'acompanhamento', nome: '5. Acompanhamento', icone: CheckCircle2 },
 ] as const
 type Passo = (typeof PASSOS)[number]['id']
 
@@ -87,7 +92,8 @@ export function VendaDetalhe({ id }: { id: string }) {
 
       {passo === 'empresa' && <PassoEmpresa v={v} />}
       {passo === 'entregaveis' && <PassoEntregaveis v={v} />}
-      {passo === 'sgg' && <PassoSgg v={v} onPronto={() => setPasso('acompanhamento')} />}
+      {passo === 'treinamento' && <PassoTreinamento v={v} />}
+      {passo === 'sgg' && <PassoSgg />}
       {passo === 'acompanhamento' && <Acompanhamento v={v} />}
 
       <DadosVenda v={v} />
@@ -294,28 +300,30 @@ function PassoEntregaveis({ v }: { v: Venda }) {
   )
 }
 
-// ---------------------------------------------------------------- 3. Integração SGG
-function PassoSgg({ v, onPronto }: { v: Venda; onPronto: () => void }) {
-  const navigate = useNavigate()
+// ---------------------------------------------------------------- 3. Palestra/Treinamento
+// Calendário de treinamentos da empresa (o mesmo da aba Calendário da empresa), com o "Novo Agendamento na Agenda".
+function PassoTreinamento({ v }: { v: Venda }) {
+  if (!v.company_id) return <section className="card">Cadastre ou ligue a empresa no passo 1 antes de agendar.</section>
   return (
     <section className="card">
-      <p>
-        Na <b>Integração SGG</b>, envie o PGR e o PCMSO da empresa{v.cnpj ? ` (CNPJ ${v.cnpj})` : ''} para cadastrar setores, cargos, funcionários e exames
-        no SGG.
-      </p>
-      <div className="vendas-acoes">
-        <button className="btn btn-primary" onClick={() => navigate('/integracao')}>
-          <ArrowLeftRight /> Abrir Integração SGG
-        </button>
-        <button className="btn btn-secondary" onClick={onPronto}>
-          Próximo: acompanhamento
-        </button>
-      </div>
+      <p className="text-subtitle">Palestras e treinamentos da empresa. Clique num dia para agendar (mesma tela da Agenda do sistema).</p>
+      <TrainingCalendar companyId={v.company_id} />
     </section>
   )
 }
 
-// ---------------------------------------------------------------- 4. acompanhamento ("mini ClickUp")
+// ---------------------------------------------------------------- 4. Integração SGG (a própria aba, aqui dentro)
+function PassoSgg() {
+  return (
+    <section className="card vendas-sgg">
+      <Suspense fallback={<p className="text-subtitle">Carregando a Integração SGG…</p>}>
+        <IntegracaoPage />
+      </Suspense>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- 5. acompanhamento ("mini ClickUp")
 function Acompanhamento({ v }: { v: Venda }) {
   const qc = useQueryClient()
   const { autor, userId } = useAutor()
