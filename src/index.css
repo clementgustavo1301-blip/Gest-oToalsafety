@@ -2292,6 +2292,27 @@ table tbody tr:last-child td {
   margin-top: 0.5rem;
 }
 
+.company-chat__attachments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.company-chat__image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.45rem;
+}
+
+.company-chat__image-grid .company-chat__image-link {
+  max-width: none;
+  width: 100%;
+}
+
+.company-chat__image-grid .company-chat__image-link img {
+  height: 130px;
+}
+
 .company-chat__image-link {
   display: inline-flex;
   flex-direction: column;
@@ -2620,6 +2641,40 @@ table tbody tr:last-child td {
 .company-chat__pending-file button:hover {
   color: var(--text-primary);
   background: var(--surface);
+}
+
+.company-chat__pending-files-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.company-chat__pending-files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.company-chat__pending-files-clear {
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--danger);
+  padding: 0.1rem 0.35rem;
+  border-radius: 6px;
+}
+
+.company-chat__pending-files-clear:hover {
+  background: var(--danger-light);
+}
+
+.company-chat__pending-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
 
 .company-chat__pending-file {

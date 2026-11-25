@@ -46,7 +46,8 @@ import {
   markCompanyChatAsRead,
 } from '../services/companyChatService';
 
-const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB (antes da compressão)
+const MAX_ATTACHMENT_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB por arquivo (antes da compressão)
+const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 const ACCEPTED_ATTACHMENT_TYPES =
   'image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.csv,.txt,.rtf,.zip';
 
@@ -200,9 +201,8 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
 
   const [draft, setDraft] = useState('');
   const [category, setCategory] = useState('geral');
-  const [attachmentFile, setAttachmentFile] = useState(null);
-  const [attachmentMeta, setAttachmentMeta] = useState(null);
-  const [compressingFile, setCompressingFile] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState([]);
+  const [compressingCount, setCompressingCount] = useState(0);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [replyingTo, setReplyingTo] = useState(null);
   const [sending, setSending] = useState(false);
@@ -433,65 +433,106 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
     setLoadingOlder(false);
   };
 
-  const processSelectedFile = useCallback(async (file) => {
-    if (!file) return;
+  const compressingFile = compressingCount > 0;
 
-    if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
-      setErrorMsg('O arquivo excede o limite máximo de 25 MB.');
-      return;
-    }
+  const processSelectedFiles = useCallback(
+    async (fileList) => {
+      const rawFiles = Array.from(fileList || []).filter(Boolean);
+      if (rawFiles.length === 0) return;
 
-    const requestId = ++compressionReqRef.current;
-    setErrorMsg('');
-    setAttachmentFile(null);
-    setAttachmentMeta(null);
-    setCompressingFile(true);
-
-    try {
-      const result = await compressFileForUpload(file);
-      if (compressionReqRef.current !== requestId) return;
-
-      setAttachmentFile(result.file);
-      setAttachmentMeta({
-        originalSize: result.originalSize,
-        compressedSize: result.compressedSize,
-        savedBytes: result.savedBytes,
-        savedPercent: result.savedPercent,
-        wasCompressed: result.wasCompressed,
+      const oversizedNames = [];
+      const validFiles = [];
+      rawFiles.forEach((file) => {
+        if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
+          oversizedNames.push(file.name);
+        } else {
+          validFiles.push(file);
+        }
       });
-      setCategory((curr) => (curr === 'geral' ? 'documento' : curr));
-    } catch (err) {
-      if (compressionReqRef.current !== requestId) return;
-      console.warn('Erro ao processar anexo, usando arquivo original:', err);
-      setAttachmentFile(file);
-      setAttachmentMeta({
-        originalSize: file.size,
-        compressedSize: file.size,
-        savedBytes: 0,
-        savedPercent: 0,
-        wasCompressed: false,
-      });
-      setCategory((curr) => (curr === 'geral' ? 'documento' : curr));
-    } finally {
-      if (compressionReqRef.current === requestId) {
-        setCompressingFile(false);
+
+      const availableSlots = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - pendingAttachments.length);
+      const filesToProcess = validFiles.slice(0, availableSlots);
+      const skippedByLimit = validFiles.length - filesToProcess.length;
+
+      const warnings = [];
+      if (oversizedNames.length > 0) {
+        warnings.push(
+          oversizedNames.length === 1
+            ? `O arquivo "${oversizedNames[0]}" excede o limite máximo de 25 MB.`
+            : `${oversizedNames.length} arquivos excedem o limite máximo de 25 MB e foram ignorados.`
+        );
       }
-    }
-  }, []);
+      if (skippedByLimit > 0) {
+        warnings.push(
+          `Limite de ${MAX_ATTACHMENTS_PER_MESSAGE} anexos por mensagem atingido (${skippedByLimit} arquivo(s) não adicionado(s)).`
+        );
+      }
+      setErrorMsg(warnings.join(' '));
+
+      if (filesToProcess.length === 0) return;
+
+      const batchToken = compressionReqRef.current;
+      setCompressingCount((prev) => prev + filesToProcess.length);
+
+      const processed = [];
+      for (const file of filesToProcess) {
+        try {
+          const result = await compressFileForUpload(file);
+          processed.push({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+            file: result.file || file,
+            originalSize: result.originalSize,
+            compressedSize: result.compressedSize,
+            savedBytes: result.savedBytes,
+            savedPercent: result.savedPercent,
+            wasCompressed: result.wasCompressed,
+          });
+        } catch (err) {
+          console.warn('Erro ao processar anexo, usando arquivo original:', err);
+          processed.push({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+            file,
+            originalSize: file.size,
+            compressedSize: file.size,
+            savedBytes: 0,
+            savedPercent: 0,
+            wasCompressed: false,
+          });
+        } finally {
+          setCompressingCount((prev) => Math.max(0, prev - 1));
+        }
+      }
+
+      if (compressionReqRef.current !== batchToken || processed.length === 0) return;
+
+      setPendingAttachments((prev) => [...prev, ...processed].slice(0, MAX_ATTACHMENTS_PER_MESSAGE));
+      setCategory((curr) => (curr === 'geral' ? 'documento' : curr));
+    },
+    [pendingAttachments.length]
+  );
 
   const handleAttachmentSelect = (event) => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files || []);
     event.target.value = '';
-    if (file) {
-      processSelectedFile(file);
+    if (files.length > 0) {
+      processSelectedFiles(files);
     }
   };
 
-  const handleRemoveAttachment = () => {
+  const handleRemoveAttachment = (attachmentId) => {
+    setPendingAttachments((prev) => {
+      const next = prev.filter((item) => item.id !== attachmentId);
+      if (next.length === 0 && category === 'documento') {
+        setCategory('geral');
+      }
+      return next;
+    });
+  };
+
+  const handleClearAttachments = () => {
     compressionReqRef.current += 1;
-    setCompressingFile(false);
-    setAttachmentFile(null);
-    setAttachmentMeta(null);
+    setCompressingCount(0);
+    setPendingAttachments([]);
     if (category === 'documento') {
       setCategory('geral');
     }
@@ -525,10 +566,10 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
     event.stopPropagation();
     dragCounterRef.current = 0;
     setIsDraggingOver(false);
-    if (sending || compressingFile) return;
-    const droppedFile = event.dataTransfer?.files?.[0];
-    if (droppedFile) {
-      processSelectedFile(droppedFile);
+    if (sending) return;
+    const droppedFiles = Array.from(event.dataTransfer?.files || []);
+    if (droppedFiles.length > 0) {
+      processSelectedFiles(droppedFiles);
     }
   };
 
@@ -554,7 +595,7 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
   const handleSend = async (event) => {
     if (event) event.preventDefault();
     if (sending || compressingFile) return;
-    if (!draft.trim() && !attachmentFile) return;
+    if (!draft.trim() && pendingAttachments.length === 0) return;
     if (!user?.id) {
       setErrorMsg('Sessão expirada. Faça login novamente para enviar mensagens.');
       return;
@@ -573,22 +614,29 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
         authorSector,
         category,
         message: draft,
-        attachmentFile,
-        attachmentOriginalSize: attachmentMeta?.originalSize ?? null,
-        attachmentMimeType: attachmentFile?.type || null,
+        attachmentFiles: pendingAttachments.map((item) => ({
+          file: item.file,
+          originalSize: item.originalSize ?? null,
+          mimeType: item.file?.type || null,
+        })),
         mentions: selectedMentions,
         replyToId: replyingTo?.id || null,
       });
 
+      const createdList = Array.isArray(created?.extraMessages)
+        ? [created, ...created.extraMessages]
+        : [created];
+
       setMessages((prev) => {
-        if (prev.some((m) => m.id === created.id)) return prev;
-        return [...prev, created];
+        const existingIds = new Set(prev.map((m) => m.id));
+        const additions = createdList.filter((m) => m?.id && !existingIds.has(m.id));
+        return additions.length > 0 ? [...prev, ...additions] : prev;
       });
-      markReadNow(created.createdAt);
+      const lastCreated = createdList[createdList.length - 1] || created;
+      markReadNow(lastCreated?.createdAt);
 
       setDraft('');
-      setAttachmentFile(null);
-      setAttachmentMeta(null);
+      setPendingAttachments([]);
       setMentionTrigger(null);
       setManualMentionOpen(false);
       setReplyingTo(null);
@@ -749,7 +797,10 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
     setErrorMsg('');
 
     try {
-      await deleteCompanyMessage(msg.id, msg.attachmentPath);
+      const pathsToDelete = Array.isArray(msg.attachments) && msg.attachments.length > 0
+        ? msg.attachments.map((a) => a.path).filter(Boolean)
+        : msg.attachmentPath;
+      await deleteCompanyMessage(msg.id, pathsToDelete);
       setMessages((prev) => prev.filter((m) => m.id !== msg.id));
     } catch (err) {
       console.error('Erro ao excluir mensagem:', err);
@@ -903,13 +954,14 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
   const categoryCounts = useMemo(() => {
     const counts = { visita: 0, aFazer: 0, feitas: 0, documento: 0 };
     messages.forEach((m) => {
+      const hasAttachment = Boolean(m.attachmentPath) || (Array.isArray(m.attachments) && m.attachments.length > 0);
       if (m.category === 'visita') counts.visita += 1;
       if (m.resolvedAt) {
         counts.feitas += 1;
       } else if (m.category === 'pendencia') {
         counts.aFazer += 1;
       }
-      if (m.category === 'documento' || m.attachmentPath) counts.documento += 1;
+      if (m.category === 'documento' || hasAttachment) counts.documento += 1;
     });
     return counts;
   }, [messages]);
@@ -917,20 +969,25 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
   const filteredMessages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return messages.filter((msg) => {
+      const hasAttachment = Boolean(msg.attachmentPath) || (Array.isArray(msg.attachments) && msg.attachments.length > 0);
       if (filterCategory === 'a_fazer') {
         if (msg.category !== 'pendencia' || Boolean(msg.resolvedAt)) return false;
       } else if (filterCategory === 'feitas') {
         if (!msg.resolvedAt) return false;
       } else if (filterCategory === 'documento') {
-        if (msg.category !== 'documento' && !msg.attachmentPath) return false;
+        if (msg.category !== 'documento' && !hasAttachment) return false;
       } else if (filterCategory !== 'all' && msg.category !== filterCategory) {
         return false;
       }
       if (!q) return true;
+      const matchesAttachmentName = Array.isArray(msg.attachments)
+        ? msg.attachments.some((a) => (a?.name || '').toLowerCase().includes(q))
+        : false;
       return (
         msg.message.toLowerCase().includes(q) ||
         msg.authorName.toLowerCase().includes(q) ||
-        (msg.attachmentName || '').toLowerCase().includes(q)
+        (msg.attachmentName || '').toLowerCase().includes(q) ||
+        matchesAttachmentName
       );
     });
   }, [messages, filterCategory, searchQuery]);
@@ -972,8 +1029,8 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
         <div className="company-chat__drop-overlay" aria-hidden="true">
           <div className="company-chat__drop-box">
             <Upload size={28} />
-            <strong>Solte o documento ou imagem aqui</strong>
-            <span>O arquivo será comprimido automaticamente antes do envio</span>
+            <strong>Solte um ou mais documentos/imagens aqui</strong>
+            <span>Os arquivos serão comprimidos automaticamente antes do envio (até {MAX_ATTACHMENTS_PER_MESSAGE} por mensagem)</span>
           </div>
         </div>
       )}
@@ -1218,8 +1275,34 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
                 const parentMsg = msg.replyToId ? messagesById.get(msg.replyToId) : null;
                 const categoryInfo = CATEGORY_META[msg.category] || CATEGORY_META.geral;
                 const CategoryIcon = categoryInfo.icon;
-                const attachmentUrl = msg.attachmentPath ? getDocumentUrl(msg.attachmentPath) : null;
-                const isImg = isImageFile(msg.attachmentName || msg.attachmentPath || '');
+                const msgAttachments =
+                  Array.isArray(msg.attachments) && msg.attachments.length > 0
+                    ? msg.attachments
+                    : msg.attachmentPath
+                      ? [
+                          {
+                            path: msg.attachmentPath,
+                            name: msg.attachmentName,
+                            size: msg.attachmentSize,
+                            originalSize: msg.attachmentOriginalSize,
+                            mimeType: msg.attachmentMimeType,
+                          },
+                        ]
+                      : [];
+                const resolvedAttachments = msgAttachments
+                  .map((att, attIdx) => {
+                    const url = att?.path ? getDocumentUrl(att.path) : null;
+                    if (!url) return null;
+                    return {
+                      ...att,
+                      key: `${att.path}-${attIdx}`,
+                      url,
+                      isImg: isImageFile(att.name || att.path || ''),
+                    };
+                  })
+                  .filter(Boolean);
+                const imageAttachments = resolvedAttachments.filter((a) => a.isImg);
+                const docAttachments = resolvedAttachments.filter((a) => !a.isImg);
                 const avatarColor = getAvatarColor(msg.userId || msg.authorName);
                 const mentionsCurrentUser =
                   !isOwn && doesMessageMentionUser(msg, currentUserId, authorName);
@@ -1356,47 +1439,60 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
                               </div>
                             )}
 
-                            {attachmentUrl && (
-                              <div className="company-chat__attachment">
-                                {isImg ? (
-                                  <a
-                                    href={attachmentUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="company-chat__image-link"
-                                    title="Abrir imagem em nova aba"
+                            {resolvedAttachments.length > 0 && (
+                              <div className="company-chat__attachment company-chat__attachments-list">
+                                {imageAttachments.length > 0 && (
+                                  <div
+                                    className={
+                                      imageAttachments.length > 1
+                                        ? 'company-chat__image-grid'
+                                        : 'company-chat__image-single'
+                                    }
                                   >
-                                    <img
-                                      src={attachmentUrl}
-                                      alt={msg.attachmentName || 'Anexo do chat'}
-                                      loading="lazy"
-                                    />
-                                    <span>
-                                      <ExternalLink size={12} /> {msg.attachmentName || 'Imagem anexa'}
-                                      {msg.attachmentSize ? ` (${formatFileSize(msg.attachmentSize)})` : ''}
-                                    </span>
-                                  </a>
-                                ) : (
-                                  <div className="company-chat__doc-card">
+                                    {imageAttachments.map((att) => (
+                                      <a
+                                        key={att.key}
+                                        href={att.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="company-chat__image-link"
+                                        title="Abrir imagem em nova aba"
+                                      >
+                                        <img
+                                          src={att.url}
+                                          alt={att.name || 'Anexo do chat'}
+                                          loading="lazy"
+                                        />
+                                        <span>
+                                          <ExternalLink size={12} /> {att.name || 'Imagem anexa'}
+                                          {att.size ? ` (${formatFileSize(att.size)})` : ''}
+                                        </span>
+                                      </a>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {docAttachments.map((att) => (
+                                  <div key={att.key} className="company-chat__doc-card">
                                     <div className="company-chat__doc-badge">
-                                      {getFileBadgeLabel(msg.attachmentName || msg.attachmentPath || '')}
+                                      {getFileBadgeLabel(att.name || att.path || '')}
                                     </div>
                                     <div className="company-chat__doc-info">
-                                      <span className="company-chat__doc-name" title={msg.attachmentName || 'Documento anexo'}>
-                                        {msg.attachmentName || 'Documento anexo'}
+                                      <span className="company-chat__doc-name" title={att.name || 'Documento anexo'}>
+                                        {att.name || 'Documento anexo'}
                                       </span>
                                       <span className="company-chat__doc-meta">
-                                        {msg.attachmentSize ? formatFileSize(msg.attachmentSize) : 'Documento'}
-                                        {msg.attachmentOriginalSize &&
-                                        msg.attachmentSize &&
-                                        msg.attachmentOriginalSize > msg.attachmentSize
-                                          ? ` (reduzido de ${formatFileSize(msg.attachmentOriginalSize)})`
+                                        {att.size ? formatFileSize(att.size) : 'Documento'}
+                                        {att.originalSize &&
+                                        att.size &&
+                                        att.originalSize > att.size
+                                          ? ` (reduzido de ${formatFileSize(att.originalSize)})`
                                           : ''}
                                       </span>
                                     </div>
                                     <div className="company-chat__doc-actions">
                                       <a
-                                        href={attachmentUrl}
+                                        href={att.url}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="company-chat__doc-action"
@@ -1409,7 +1505,7 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
                                         type="button"
                                         className="company-chat__doc-action is-primary"
                                         onClick={() =>
-                                          handleDownloadAttachment(attachmentUrl, msg.attachmentName)
+                                          handleDownloadAttachment(att.url, att.name)
                                         }
                                         title="Baixar documento"
                                       >
@@ -1418,7 +1514,7 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
                                       </button>
                                     </div>
                                   </div>
-                                )}
+                                ))}
                               </div>
                             )}
                           </>
@@ -1566,28 +1662,54 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
         {compressingFile && (
           <div className="company-chat__pending-file is-compressing">
             <Loader2 size={15} className="spin" color="var(--primary)" />
-            <span>Comprimindo documento para reduzir o tamanho...</span>
+            <span>
+              {compressingCount > 1
+                ? `Comprimindo ${compressingCount} arquivos para reduzir o tamanho...`
+                : 'Comprimindo documento para reduzir o tamanho...'}
+            </span>
           </div>
         )}
 
-        {!compressingFile && attachmentFile && (
-          <div className="company-chat__pending-file">
-            <FileText size={15} color="var(--primary)" />
-            <span className="company-chat__pending-name">{attachmentFile.name}</span>
-            {attachmentMeta && (
-              <span className="company-chat__compression-badge">
-                {attachmentMeta.wasCompressed
-                  ? `${formatFileSize(attachmentMeta.originalSize)} → ${formatFileSize(attachmentMeta.compressedSize)} (-${attachmentMeta.savedPercent}%)`
-                  : `Tamanho otimizado: ${formatFileSize(attachmentMeta.compressedSize)}`}
-              </span>
+        {pendingAttachments.length > 0 && (
+          <div className="company-chat__pending-files-wrap">
+            {pendingAttachments.length > 1 && (
+              <div className="company-chat__pending-files-head">
+                <span>
+                  {pendingAttachments.length} anexos prontos para envio (máx. {MAX_ATTACHMENTS_PER_MESSAGE})
+                </span>
+                <button
+                  type="button"
+                  className="company-chat__pending-files-clear"
+                  onClick={handleClearAttachments}
+                  disabled={sending}
+                >
+                  Remover todos
+                </button>
+              </div>
             )}
-            <button
-              type="button"
-              onClick={handleRemoveAttachment}
-              aria-label="Remover anexo"
-            >
-              <X size={14} />
-            </button>
+            <div className="company-chat__pending-files">
+              {pendingAttachments.map((item) => (
+                <div key={item.id} className="company-chat__pending-file">
+                  <FileText size={15} color="var(--primary)" />
+                  <span className="company-chat__pending-name" title={item.file.name}>
+                    {item.file.name}
+                  </span>
+                  <span className="company-chat__compression-badge">
+                    {item.wasCompressed
+                      ? `${formatFileSize(item.originalSize)} → ${formatFileSize(item.compressedSize)} (-${item.savedPercent}%)`
+                      : formatFileSize(item.compressedSize)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAttachment(item.id)}
+                    aria-label={`Remover ${item.file.name}`}
+                    disabled={sending}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -1705,11 +1827,15 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
               type="button"
               className="btn btn-secondary company-chat__doc-btn"
               onClick={() => fileInputRef.current?.click()}
-              disabled={sending || compressingFile}
-              title="Anexar PDF, Word, Excel, PowerPoint, imagem ou ZIP (com compressão automática)"
+              disabled={sending || pendingAttachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
+              title={`Anexar um ou mais PDFs, Word, Excel, PowerPoint, imagens ou ZIP (até ${MAX_ATTACHMENTS_PER_MESSAGE} arquivos por mensagem)`}
             >
               <Paperclip size={14} />
-              <span>Anexar Documento</span>
+              <span>
+                {pendingAttachments.length > 0
+                  ? `Anexar mais (${pendingAttachments.length}/${MAX_ATTACHMENTS_PER_MESSAGE})`
+                  : 'Anexar Documentos'}
+              </span>
             </button>
           </div>
         </div>
@@ -1718,6 +1844,7 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
           <input
             ref={fileInputRef}
             type="file"
+            multiple
             accept={ACCEPTED_ATTACHMENT_TYPES}
             style={{ display: 'none' }}
             onChange={handleAttachmentSelect}
@@ -1726,9 +1853,9 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
             type="button"
             className="icon-button company-chat__attach-btn"
             onClick={() => fileInputRef.current?.click()}
-            disabled={sending || compressingFile}
-            title="Anexar documento ou foto (máx. 25 MB, compressão automática)"
-            aria-label="Anexar documento"
+            disabled={sending || pendingAttachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
+            title={`Anexar um ou mais documentos ou fotos (máx. 25 MB cada, até ${MAX_ATTACHMENTS_PER_MESSAGE} por mensagem)`}
+            aria-label="Anexar documentos"
           >
             <Paperclip size={16} />
           </button>
@@ -1739,7 +1866,7 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
             value={draft}
             onChange={handleTextareaChange}
             onKeyDown={handleTextareaKeyDown}
-            placeholder="Escreva uma mensagem, use @ para marcar alguém ou anexe um documento... (Enter envia)"
+            placeholder="Escreva uma mensagem, use @ para marcar alguém ou anexe documentos... (Enter envia)"
             disabled={sending}
             className="company-chat__textarea"
           />
@@ -1747,7 +1874,7 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
           <button
             type="submit"
             className="btn btn-primary company-chat__send-btn"
-            disabled={sending || compressingFile || (!draft.trim() && !attachmentFile)}
+            disabled={sending || compressingFile || (!draft.trim() && pendingAttachments.length === 0)}
           >
             <Send size={15} />
             <span>{sending ? 'Enviando...' : compressingFile ? 'Comprimindo...' : 'Enviar'}</span>

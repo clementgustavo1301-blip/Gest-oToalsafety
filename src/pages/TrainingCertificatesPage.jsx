@@ -60,6 +60,32 @@ const MONTHS_PT_BR = [
   'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'
 ];
 
+const DURATION_TEXT_REGEX =
+  /(carga\s+hor[aá]ria(?:\s+total)?\s+de\s+)(?:\d+(?:[.,]\d+)?(?:\s*\([^)]*\))?\s*(?:horas?(?:\s*[-/]\s*aula)?|h\b))/gi;
+
+const formatDurationForDescription = (rawDuration) => {
+  const trimmed = String(rawDuration || '').trim();
+  if (!trimmed) return '';
+  if (/^\d+(?:[.,]\d+)?$/.test(trimmed)) {
+    const numeric = Number(trimmed.replace(',', '.'));
+    return `${trimmed} ${numeric === 1 ? 'hora' : 'horas'}`;
+  }
+  return trimmed;
+};
+
+const isCompleteDurationValue = (rawDuration) => {
+  const trimmed = String(rawDuration || '').trim();
+  if (!trimmed) return false;
+  return /^\d+(?:[.,]\d+)?(?:\s*(?:horas?(?:\s*[-/]\s*aula)?|h))?$/i.test(trimmed);
+};
+
+const syncDurationInDescription = (description, rawDuration) => {
+  const text = String(description || '');
+  const formatted = formatDurationForDescription(rawDuration);
+  if (!text || !formatted || !isCompleteDurationValue(rawDuration)) return text;
+  return text.replace(DURATION_TEXT_REGEX, `$1${formatted}`);
+};
+
 export const formatDateLongPtBr = (dateStr) => {
   if (!dateStr) return 'Data';
   const trimmed = String(dateStr).trim();
@@ -1407,26 +1433,46 @@ const TrainingCertificatesPage = () => {
       : null;
 
     // Atualiza o formulário do certificado com todos os dados da turma
-    setFormData(prev => ({
-      ...prev,
-      curso: turma.course_name || turma.name,
-      duracao: turma.duration || prev.duracao,
-      validade: turma.validade || prev.validade || '24 meses',
-      periodo: turma.periodo || turma.tech_lead?.periodo || '',
-      data: turma.start_date || prev.data,
-      local: turma.location || prev.local,
-      empresa: turma.company || prev.empresa,
-      instructors: turmaInstructors,
-      instrutorNome: instructorNames || '',
-      instrutorCargo: instructorRoles || '',
-      instrutorRegistro: instructorRegs || '',
-      tech_lead: techLead,
-      coordinator,
-      techLeadNome: techLead?.name || '',
-      techLeadCargo: techLead?.role || '',
-      techLeadRegistro: techLead?.registration || '',
-      conteudo: turma.content || prev.conteudo
-    }));
+    const nextCourseName = turma.course_name || turma.name;
+    const matchedPreset = allCoursePresets.find((p) => {
+      const target = String(nextCourseName || '').trim().toLowerCase();
+      if (!target) return false;
+      return (
+        String(p.name || '').trim().toLowerCase() === target ||
+        String(p.title || '').trim().toLowerCase() === target
+      );
+    });
+
+    setFormData(prev => {
+      const nextDuration = turma.duration || prev.duracao;
+      const baseDescription =
+        (turma.description && turma.description.trim()) ||
+        matchedPreset?.description ||
+        matchedPreset?.descricao ||
+        prev.descricao;
+
+      return {
+        ...prev,
+        curso: nextCourseName,
+        descricao: syncDurationInDescription(baseDescription, nextDuration),
+        duracao: nextDuration,
+        validade: turma.validade || prev.validade || '24 meses',
+        periodo: turma.periodo || turma.tech_lead?.periodo || '',
+        data: turma.start_date || prev.data,
+        local: turma.location || prev.local,
+        empresa: turma.company || prev.empresa,
+        instructors: turmaInstructors,
+        instrutorNome: instructorNames || '',
+        instrutorCargo: instructorRoles || '',
+        instrutorRegistro: instructorRegs || '',
+        tech_lead: techLead,
+        coordinator,
+        techLeadNome: techLead?.name || '',
+        techLeadCargo: techLead?.role || '',
+        techLeadRegistro: techLead?.registration || '',
+        conteudo: turma.content || prev.conteudo
+      };
+    });
 
     if (turma.cert_model) {
       setCertModel(turma.cert_model);
@@ -1497,14 +1543,22 @@ const TrainingCertificatesPage = () => {
 
   // Aplica um modelo oficial inteligente de curso
   const applyPreset = (preset) => {
-    setFormData(prev => ({
-      ...prev,
-      curso: preset.title || preset.name,
-      duracao: preset.duration || preset.duracao || prev.duracao,
-      conteudo: preset.content || preset.conteudo || prev.conteudo,
-      descricao: preset.description || preset.descricao || `Projeto de treinamento com carga horária de ${preset.duration || preset.duracao || '8 horas'}, desenvolvido em conformidade com as diretrizes e requisitos técnicos de ${preset.name}.`,
-      validade: preset.validade || prev.validade || '24 meses'
-    }));
+    setFormData(prev => {
+      const nextDuration = preset.duration || preset.duracao || prev.duracao;
+      const baseDescription =
+        preset.description ||
+        preset.descricao ||
+        `Projeto de treinamento com carga horária de ${nextDuration || '8 horas'}, desenvolvido em conformidade com as diretrizes e requisitos técnicos de ${preset.name}.`;
+
+      return {
+        ...prev,
+        curso: preset.title || preset.name,
+        duracao: nextDuration,
+        conteudo: preset.content || preset.conteudo || prev.conteudo,
+        descricao: syncDurationInDescription(baseDescription, nextDuration),
+        validade: preset.validade || prev.validade || '24 meses'
+      };
+    });
     if (preset.modelType || preset.cert_model) {
       setCertModel(preset.modelType || preset.cert_model);
     }
@@ -1539,7 +1593,16 @@ const TrainingCertificatesPage = () => {
   // ----------------------------------------------------
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    setFormData(prev => {
+      if (name === 'duracao') {
+        return {
+          ...prev,
+          duracao: value,
+          descricao: syncDurationInDescription(prev.descricao, value)
+        };
+      }
+      return { ...prev, [name]: value };
+    });
   };
 
   const handleColabChange = (index, field, value) => {
@@ -1929,9 +1992,12 @@ const TrainingCertificatesPage = () => {
     studentName: firstStudent?.nome || ''
   });
 
-  const cleanDescricao = (formData.descricao || '')
-    .replace(/\s*(?:Mossor[oó]\s*,?\s*)+$/i, '')
-    .trim();
+  const cleanDescricao = syncDurationInDescription(
+    (formData.descricao || '')
+      .replace(/\s*(?:Mossor[oó]\s*,?\s*)+$/i, '')
+      .trim(),
+    formData.duracao
+  );
 
   // Dados derivados para o layout do gerador
   const selectedPreset = allCoursePresets.find(p =>

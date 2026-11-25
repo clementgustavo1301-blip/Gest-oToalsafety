@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS public.company_messages (
     attachment_size INTEGER,
     attachment_original_size INTEGER,
     attachment_mime_type TEXT,
+    attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
     mentioned_user_ids UUID[] NOT NULL DEFAULT '{}',
     mentions JSONB NOT NULL DEFAULT '[]'::jsonb,
     reply_to_id UUID REFERENCES public.company_messages(id) ON DELETE SET NULL,
@@ -39,6 +40,7 @@ ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachment_name TEX
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachment_size INTEGER;
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachment_original_size INTEGER;
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachment_mime_type TEXT;
+ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS mentioned_user_ids UUID[] NOT NULL DEFAULT '{}';
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS mentions JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE public.company_messages ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;

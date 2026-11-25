@@ -89,8 +89,37 @@ export function isNotificationsTableMissingError(error) {
   );
 }
 
+function normalizeMessageAttachments(row) {
+  if (!row) return [];
+  if (Array.isArray(row.attachments) && row.attachments.length > 0) {
+    return row.attachments
+      .filter((item) => item && item.path)
+      .map((item) => ({
+        path: item.path,
+        name: item.name || 'Documento anexo',
+        size: item.size ?? null,
+        originalSize: item.originalSize ?? item.original_size ?? null,
+        mimeType: item.mimeType || item.mime_type || null,
+      }));
+  }
+  if (row.attachment_path) {
+    return [
+      {
+        path: row.attachment_path,
+        name: row.attachment_name || 'Documento anexo',
+        size: row.attachment_size ?? null,
+        originalSize: row.attachment_original_size ?? null,
+        mimeType: row.attachment_mime_type || null,
+      },
+    ];
+  }
+  return [];
+}
+
 export function mapCompanyMessage(row) {
   if (!row) return null;
+  const attachments = normalizeMessageAttachments(row);
+  const firstAttachment = attachments[0] || null;
   return {
     id: row.id,
     companyId: row.company_id,
@@ -100,11 +129,12 @@ export function mapCompanyMessage(row) {
     authorSector: row.author_sector || '',
     category: row.category || 'geral',
     message: row.message || '',
-    attachmentPath: row.attachment_path || null,
-    attachmentName: row.attachment_name || null,
-    attachmentSize: row.attachment_size || null,
-    attachmentOriginalSize: row.attachment_original_size || null,
-    attachmentMimeType: row.attachment_mime_type || null,
+    attachmentPath: row.attachment_path || firstAttachment?.path || null,
+    attachmentName: row.attachment_name || firstAttachment?.name || null,
+    attachmentSize: row.attachment_size ?? firstAttachment?.size ?? null,
+    attachmentOriginalSize: row.attachment_original_size ?? firstAttachment?.originalSize ?? null,
+    attachmentMimeType: row.attachment_mime_type || firstAttachment?.mimeType || null,
+    attachments,
     mentionedUserIds: Array.isArray(row.mentioned_user_ids) ? row.mentioned_user_ids : [],
     mentions: Array.isArray(row.mentions) ? row.mentions : [],
     replyToId: row.reply_to_id || null,
@@ -343,9 +373,14 @@ async function createMentionNotifications({
     resolvedCompanyName = comp?.name || 'Empresa';
   }
 
-  const rawBody =
-    (messageRow.message || '').trim() ||
-    (messageRow.attachmentName ? `Anexo: ${messageRow.attachmentName}` : 'Nova menção no chat');
+  const attachmentCount = Array.isArray(messageRow.attachments) ? messageRow.attachments.length : 0;
+  const attachmentFallbackText =
+    attachmentCount > 1
+      ? `Anexos: ${messageRow.attachmentName || messageRow.attachments[0]?.name || 'Arquivos'} (+${attachmentCount - 1})`
+      : messageRow.attachmentName
+        ? `Anexo: ${messageRow.attachmentName}`
+        : 'Nova menção no chat';
+  const rawBody = (messageRow.message || '').trim() || attachmentFallbackText;
   const body = rawBody.length > 220 ? `${rawBody.slice(0, 217)}...` : rawBody;
   const title = `${senderName || 'Técnico'} marcou você em ${resolvedCompanyName || 'uma empresa'}`;
 
@@ -383,39 +418,72 @@ export async function sendCompanyMessage({
   attachmentFile = null,
   attachmentOriginalSize = null,
   attachmentMimeType = null,
+  attachmentFiles = [],
   mentions = [],
   replyToId = null,
 }) {
   const trimmedMessage = (message || '').trim();
-  if (!trimmedMessage && !attachmentFile) {
+  const normalizedInputFiles = Array.isArray(attachmentFiles) && attachmentFiles.length > 0
+    ? attachmentFiles
+        .map((entry) => {
+          if (!entry) return null;
+          if (entry.file) {
+            return {
+              file: entry.file,
+              originalSize: entry.originalSize ?? null,
+              mimeType: entry.mimeType || entry.file.type || null,
+            };
+          }
+          return {
+            file: entry,
+            originalSize: null,
+            mimeType: entry.type || null,
+          };
+        })
+        .filter((item) => item && item.file)
+    : attachmentFile
+      ? [
+          {
+            file: attachmentFile,
+            originalSize: attachmentOriginalSize,
+            mimeType: attachmentMimeType || attachmentFile.type || null,
+          },
+        ]
+      : [];
+
+  if (!trimmedMessage && normalizedInputFiles.length === 0) {
     throw new Error('Digite uma mensagem ou anexe um arquivo antes de enviar.');
   }
 
-  let attachmentPath = null;
-  let attachmentName = null;
-  let attachmentSize = null;
-  let finalOriginalSize = attachmentOriginalSize;
-  let finalMimeType = attachmentMimeType;
-
-  if (attachmentFile) {
-    let fileToUpload = attachmentFile;
+  const uploadedAttachments = [];
+  for (const item of normalizedInputFiles) {
+    let fileToUpload = item.file;
+    let finalOriginalSize = item.originalSize;
     if (finalOriginalSize === null) {
-      const compressed = await compressFileForUpload(attachmentFile);
-      fileToUpload = compressed.file || attachmentFile;
+      const compressed = await compressFileForUpload(item.file);
+      fileToUpload = compressed.file || item.file;
       finalOriginalSize = compressed.originalSize;
     }
 
-    attachmentPath = await uploadDocument(fileToUpload, `company-chat/${companyId}`, {
+    const uploadedPath = await uploadDocument(fileToUpload, `company-chat/${companyId}`, {
       skipCompression: true,
     });
-    if (!attachmentPath) {
-      throw new Error('Não foi possível enviar o arquivo anexo. Verifique sua conexão e as permissões do Storage.');
+    if (!uploadedPath) {
+      throw new Error(
+        `Não foi possível enviar o arquivo "${fileToUpload.name}". Verifique sua conexão e as permissões do Storage.`
+      );
     }
-    attachmentName = fileToUpload.name;
-    attachmentSize = fileToUpload.size;
-    finalMimeType = finalMimeType || fileToUpload.type || null;
+
+    uploadedAttachments.push({
+      path: uploadedPath,
+      name: fileToUpload.name,
+      size: fileToUpload.size,
+      originalSize: finalOriginalSize,
+      mimeType: item.mimeType || fileToUpload.type || null,
+    });
   }
 
+  const firstAttachment = uploadedAttachments[0] || null;
   const normalizedCategory = VALID_CHAT_CATEGORIES.includes(category) ? category : 'geral';
 
   const uniqueMentions = [];
@@ -432,41 +500,64 @@ export async function sendCompanyMessage({
   });
   const mentionedUserIds = uniqueMentions.map((m) => m.id);
 
-  const basePayload = {
+  const buildBasePayload = (att, msgText, replyId) => ({
     company_id: companyId,
     user_id: userId,
     author_name: (authorName || 'Técnico').trim(),
     author_role: authorRole || null,
     author_sector: authorSector || null,
     category: normalizedCategory === 'documento' ? 'geral' : normalizedCategory,
-    message: trimmedMessage,
-    attachment_path: attachmentPath,
-    attachment_name: attachmentName,
-    reply_to_id: replyToId || null,
-  };
+    message: msgText,
+    attachment_path: att?.path || null,
+    attachment_name: att?.name || null,
+    reply_to_id: replyId || null,
+  });
 
-  const extendedPayload = {
-    ...basePayload,
+  const buildExtendedWithoutMulti = (att, msgText, replyId, msgMentionIds, msgMentions) => ({
+    ...buildBasePayload(att, msgText, replyId),
     category: normalizedCategory,
-    attachment_size: attachmentSize,
-    attachment_original_size: finalOriginalSize,
-    attachment_mime_type: finalMimeType,
-    mentioned_user_ids: mentionedUserIds,
-    mentions: uniqueMentions,
+    attachment_size: att?.size ?? null,
+    attachment_original_size: att?.originalSize ?? null,
+    attachment_mime_type: att?.mimeType || null,
+    mentioned_user_ids: msgMentionIds,
+    mentions: msgMentions,
+  });
+
+  const primaryBasePayload = buildBasePayload(firstAttachment, trimmedMessage, replyToId);
+  const primaryExtendedWithoutMulti = buildExtendedWithoutMulti(
+    firstAttachment,
+    trimmedMessage,
+    replyToId,
+    mentionedUserIds,
+    uniqueMentions
+  );
+  const primaryFullPayload = {
+    ...primaryExtendedWithoutMulti,
+    attachments: uploadedAttachments,
   };
 
+  let usedMultiColumn = true;
   let res = await supabase
     .from('company_messages')
-    .insert([extendedPayload])
+    .insert([primaryFullPayload])
     .select()
     .single();
 
   if (res.error && shouldFallbackLegacyInsert(res.error)) {
+    usedMultiColumn = false;
     res = await supabase
       .from('company_messages')
-      .insert([basePayload])
+      .insert([primaryExtendedWithoutMulti])
       .select()
       .single();
+
+    if (res.error && shouldFallbackLegacyInsert(res.error)) {
+      res = await supabase
+        .from('company_messages')
+        .insert([primaryBasePayload])
+        .select()
+        .single();
+    }
   }
 
   if (res.error) {
@@ -474,6 +565,33 @@ export async function sendCompanyMessage({
   }
 
   const mappedMessage = mapCompanyMessage(res.data);
+  const extraMessages = [];
+
+  // Fallback seguro: se a coluna attachments ainda não existe no Supabase e há mais de 1 arquivo,
+  // envia os anexos extras como mensagens sequenciais para nenhum arquivo ser perdido.
+  if (!usedMultiColumn && uploadedAttachments.length > 1) {
+    for (const extraAtt of uploadedAttachments.slice(1)) {
+      const extraExtPayload = buildExtendedWithoutMulti(extraAtt, '', null, [], []);
+      let extraRes = await supabase
+        .from('company_messages')
+        .insert([extraExtPayload])
+        .select()
+        .single();
+
+      if (extraRes.error && shouldFallbackLegacyInsert(extraRes.error)) {
+        extraRes = await supabase
+          .from('company_messages')
+          .insert([buildBasePayload(extraAtt, '', null)])
+          .select()
+          .single();
+      }
+
+      if (!extraRes.error && extraRes.data) {
+        const mappedExtra = mapCompanyMessage(extraRes.data);
+        if (mappedExtra) extraMessages.push(mappedExtra);
+      }
+    }
+  }
 
   if (uniqueMentions.length > 0) {
     await createMentionNotifications({
@@ -484,6 +602,10 @@ export async function sendCompanyMessage({
       senderName: authorName,
       mentions: uniqueMentions,
     });
+  }
+
+  if (extraMessages.length > 0) {
+    return { ...mappedMessage, extraMessages };
   }
 
   return mappedMessage;
@@ -598,7 +720,7 @@ export async function toggleCompanyMessageResolved({
   };
 }
 
-export async function deleteCompanyMessage(messageId, attachmentPath = null) {
+export async function deleteCompanyMessage(messageId, attachmentPathOrPaths = null) {
   const { error } = await supabase
     .from('company_messages')
     .delete()
@@ -608,8 +730,14 @@ export async function deleteCompanyMessage(messageId, attachmentPath = null) {
     throw error;
   }
 
-  if (attachmentPath) {
-    await deleteDocumentFromStorage(attachmentPath);
+  const paths = Array.isArray(attachmentPathOrPaths)
+    ? attachmentPathOrPaths
+    : attachmentPathOrPaths
+      ? [attachmentPathOrPaths]
+      : [];
+  const uniquePaths = Array.from(new Set(paths.filter(Boolean)));
+  for (const path of uniquePaths) {
+    await deleteDocumentFromStorage(path);
   }
 
   return true;
