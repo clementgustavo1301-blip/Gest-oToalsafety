@@ -14,6 +14,7 @@ import {
   FileBadge2,
   FileText,
   GraduationCap,
+  Handshake,
   LayoutDashboard,
   LogOut,
   Map,
@@ -121,6 +122,7 @@ const Sidebar = ({ isOpen, onClose }) => {
     { name: 'Calendário', path: '/calendar', icon: CalendarDays },
     { name: 'Entregáveis', path: '/deliverables', icon: ClipboardCheck },
     ...(isSSTOrAdmin ? [{ name: 'Integração SGG', path: '/integracao', icon: ArrowLeftRight }] : []),
+    ...(isSSTOrAdmin ? [{ name: 'Venda Totalsafety', path: '/vendas-totalsafety', icon: Handshake }] : []),
     {
       name: 'Ferramentas',
       icon: Wrench,
