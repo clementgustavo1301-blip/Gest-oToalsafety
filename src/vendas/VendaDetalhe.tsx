@@ -11,6 +11,7 @@ import TrainingCalendar from '../components/TrainingCalendar'
 const IntegracaoPage = lazy(() => import('../integracao/IntegracaoPage'))
 import {
   anexar,
+  anexarArquivoContrato,
   anexos,
   cadastrarContrato,
   cadastrarEmpresa,
@@ -326,8 +327,9 @@ function ContratoVenda({ v }: { v: Venda }) {
       await atualizar()
     },
   })
+  const anexarArquivo = useMutation({ mutationFn: (f: File) => anexarArquivoContrato(c!.id, v.company_id!, f), onSuccess: atualizar })
   const r = renovacao(c?.end_date)
-  const erro = cadastrar.error ?? ligar.error ?? salvarDatas.error
+  const erro = cadastrar.error ?? ligar.error ?? salvarDatas.error ?? anexarArquivo.error
 
   return (
     <section className="card">
@@ -385,9 +387,25 @@ function ContratoVenda({ v }: { v: Venda }) {
               </div>
             </div>
           ) : (
-            <button className="btn btn-secondary" onClick={() => setEditando(true)}>
-              Alterar datas (renovação)
-            </button>
+            <div className="vendas-botoes">
+              <label className={`btn ${c.file_path ? 'btn-secondary' : 'btn-primary'} vendas-upload`}>
+                <Paperclip size={14} /> {anexarArquivo.isPending ? 'Enviando…' : c.file_path ? 'Trocar arquivo do contrato' : 'Anexar contrato'}
+                <input
+                  type="file"
+                  hidden
+                  accept=".pdf,.doc,.docx"
+                  disabled={anexarArquivo.isPending}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f) anexarArquivo.mutate(f)
+                    e.target.value = ''
+                  }}
+                />
+              </label>
+              <button className="btn btn-secondary" onClick={() => setEditando(true)}>
+                Alterar datas (renovação)
+              </button>
+            </div>
           )}
         </>
       ) : (

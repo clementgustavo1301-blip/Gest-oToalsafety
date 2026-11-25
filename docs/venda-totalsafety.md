@@ -4,7 +4,7 @@
 
 Aba **Venda Totalsafety** (`/vendas-totalsafety`, menu para SST, Diretoria/Admin e IPA). Recebe do ClickUp as vendas **ganhas** com **Contratação = TOTALSAFETY** (lista "🤝 Negócios") e organiza o início do cliente:
 
-1. **Empresa e contrato** — acha a empresa pelo CNPJ; se não existir, cadastra (com grupo novo ou existente) pelas funções do sistema. Com a empresa ligada, o **contrato** da venda: o formulário "Novo Contrato" do sistema (`AddContractModal` + `addContract`, tabela `contracts`), já com descrição e valor da venda, ou um contrato que a empresa já tem. "Alterar datas (renovação)" corrige início/fim (`updateContract`).
+1. **Empresa e contrato** — acha a empresa pelo CNPJ; se não existir, cadastra (com grupo novo ou existente) pelas funções do sistema. Com a empresa ligada, o **contrato** da venda: o formulário "Novo Contrato" do sistema (`AddContractModal` + `addContract`, tabela `contracts`), já com descrição e valor da venda, ou um contrato que a empresa já tem. "Anexar contrato" (ou "Trocar arquivo do contrato") envia o PDF/DOC pelo upload do sistema e grava no contrato; "Alterar datas (renovação)" corrige início/fim (ambos por `updateContract`).
 2. **Entregáveis** — o **painel de Entregáveis do sistema** (`DeliverablesViewer`) só com os da venda: "Registrar Entregável" (o mesmo formulário), "Cadastrar em Lote", cartões, Tornar Pendente/Marcar Entregue, editar, anexar PDF. O que for cadastrado ali fica ligado à venda; dá também para ligar entregáveis que a empresa já tem (sem alterá-los).
 3. **Palestra/Treinamento** — o **calendário de treinamentos da empresa** (`TrainingCalendar`, o da aba Calendário) com o "Novo Agendamento na Agenda".
 4. **Integração SGG** — a própria aba Integração, aberta dentro da venda.

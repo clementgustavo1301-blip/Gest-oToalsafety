@@ -139,6 +139,15 @@ export async function mudarDatasContrato(contractId: string, startDate: string |
   invalidateStorageCache(['contracts'])
 }
 
+/** Anexa (ou troca) o arquivo do contrato: upload do sistema (uploadDocument) + updateContract({ filePath }). */
+export async function anexarArquivoContrato(contractId: string, companyId: string, arquivo: File) {
+  const filePath = await uploadDocument(arquivo, `contracts/${companyId}`)
+  if (!filePath) throw new Error('Não foi possível enviar o arquivo do contrato.')
+  const c = await updateContract(contractId, { filePath })
+  if (!c) throw new Error('O arquivo foi enviado, mas não foi possível ligá-lo ao contrato.')
+  invalidateStorageCache(['contracts'])
+}
+
 export async function ligarEmpresa(vendaId: string, companyId: string) {
   const { error } = await supabase.from('vendas_totalsafety').update({ company_id: companyId }).eq('id', vendaId)
   falha(error, 'Não foi possível ligar a empresa à venda.')
