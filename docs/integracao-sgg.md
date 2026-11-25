@@ -16,7 +16,7 @@ Nada é gravado sem revisão e confirmação na tela. Os dados lidos ficam no na
 |---|---|
 | Código | `src/integracao/` (tudo da aba; ver o [README da pasta](../src/integracao/README.md)) |
 | Servidor | `api/sgg.js` |
-| No resto do sistema | rota em `src/App.jsx`, item de menu em `src/components/Sidebar.jsx`, dependências `@tanstack/react-query`, `@tanstack/react-table`, `xlsx` |
+| No resto do sistema | rota em `src/App.jsx`, item de menu em `src/components/Sidebar.jsx`, dependências `@tanstack/react-query`, `@tanstack/react-table`, `xlsx`, `tesseract.js` |
 
 ## Como o SGG é chamado
 O SGG não aceita chamada direta do navegador e a chave não pode ir para o browser. A tela chama `/api/sgg?sgg_recurso=<recurso>&…` com o token de login do Supabase, e a função:
@@ -30,7 +30,7 @@ Respostas da função: `L401` sem login ou sessão expirada · `L403` sem víncu
 Vercel → `SGG_API_KEY` (Production e Preview). Também usa `VITE_SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY`, que as outras funções já usam.
 
 ## Funcionários
-Etapa depois de Cargos. Lê a ficha de registro (PDF; pode ter várias empresas). Como a ficha não traz sexo nem setor: o **setor** vem do cargo no SGG; o **sexo** é sugerido pelo primeiro nome e, sem palpite, fica **masculino** (marcado para conferir). Funcionário com CPF já cadastrado na empresa não é enviado. Detalhes no [README da pasta](../src/integracao/README.md).
+Etapa depois de Cargos. Lê a ficha de registro (PDF; pode ter várias empresas). Como a ficha não traz sexo nem setor: o **setor** vem do cargo no SGG; o **sexo** é sugerido pelo primeiro nome e, sem palpite, fica **masculino** (marcado para conferir). Funcionário com CPF já cadastrado na empresa não é enviado. Aceita também o modelo "Registro de empregado" (traz o sexo); se o PDF for só imagem, é lido por OCR no navegador. Detalhes no [README da pasta](../src/integracao/README.md).
 
 ## Limites conhecidos do SGG
 - **Avaliação de riscos pela API**: a chave atual não tem permissão (S006). Use a planilha de avaliação gerada na etapa 5 (Importar de EXCEL no SGG).

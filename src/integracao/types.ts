@@ -173,6 +173,14 @@ export interface FichaFuncionario {
   cidade?: string
   cep?: string
   data_rescisao?: string
+  /** só no modelo "REGISTRO DE EMPREGADO" (a ficha antiga não traz) */
+  sexo?: 'M' | 'F'
+  /** setor do sistema de RH da empresa (ex.: "001 - Matriz") — só referência; o setor do SGG vem do cargo */
+  setor_ficha?: string
+  /** problemas de leitura (OCR): CPF/datas que não conferem — a linha fica bloqueada para conferir */
+  alertas?: string[]
+  /** como o texto foi obtido */
+  origem?: 'texto' | 'ocr'
 }
 
 export interface SggEmpresa {
