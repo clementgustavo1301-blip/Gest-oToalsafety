@@ -449,6 +449,19 @@ function mapTraining(row) {
   };
 }
 
+// O Supabase devolve no máximo 1000 linhas por consulta (max_rows): tabelas que passam disso
+// (deliverables já tem mais de 1000) precisam ser lidas em páginas, senão as últimas somem da tela.
+const PAGINA_SUPABASE = 1000;
+async function selectAllRows(buildQuery) {
+  let all = [];
+  for (let from = 0; ; from += PAGINA_SUPABASE) {
+    const { data, error } = await buildQuery().range(from, from + PAGINA_SUPABASE - 1);
+    if (error) return { data: null, error };
+    all = all.concat(data || []);
+    if (!data || data.length < PAGINA_SUPABASE) return { data: all, error: null };
+  }
+}
+
 // --- Groups ---
 export async function getGroups(options = {}) {
   return fetchWithSWR('groups', async () => {
@@ -911,7 +924,9 @@ export async function deleteCompany(companyId) {
 // --- Trainings ---
 export async function getTrainings(options = {}) {
   return fetchWithSWR('trainings', async () => {
-    const { data, error } = await supabase.from('trainings').select('*').order('date', { ascending: true });
+    const { data, error } = await selectAllRows(() =>
+      supabase.from('trainings').select('*').order('date', { ascending: true }).order('id', { ascending: true })
+    );
     if (error) { logSafeError('getTrainings', error); return []; }
     return (data || []).map(mapTraining);
   }, options);
@@ -1126,7 +1141,9 @@ function isS2240Row(row) {
 
 export async function getDeliverables(options = {}) {
   return fetchWithSWR('deliverables', async () => {
-    const { data, error } = await supabase.from('deliverables').select('*').order('due_date', { ascending: true });
+    const { data, error } = await selectAllRows(() =>
+      supabase.from('deliverables').select('*').order('due_date', { ascending: true }).order('id', { ascending: true })
+    );
     if (error) { logSafeError('getDeliverables', error); return []; }
     return (data || []).filter(row => !isS2240Row(row)).map(mapDeliverable);
   }, options);
