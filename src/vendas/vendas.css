@@ -46,6 +46,8 @@
 .vendas-botoes .vendas-inp { flex: 1; min-width: 200px; }
 .vendas-status-grande { font-size: 0.85rem; padding: 0.3rem 0.8rem; }
 .vendas-dados { display: flex; flex-direction: column; gap: 0.6rem; }
+.vendas-dados > summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+.vendas-dados[open] > summary { margin-bottom: 0.6rem; }
 .vendas-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }
 .vendas-grade > div { display: flex; flex-direction: column; gap: 0.1rem; font-size: 0.85rem; }
 .vendas-escopo summary { cursor: pointer; font-size: 0.8rem; color: var(--text-secondary); }

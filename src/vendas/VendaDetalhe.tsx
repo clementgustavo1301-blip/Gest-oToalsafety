@@ -168,7 +168,9 @@ function DadosVenda({ v }: { v: Venda }) {
     ['Agendor', v.agendor_id],
   ]
   return (
-    <section className="card vendas-dados">
+    // recolhido por padrão: abre ao clicar em "Dados do card (ClickUp)"
+    <details className="card vendas-dados">
+      <summary>Dados do card (ClickUp) — valor, vendedor, descrição e escopo</summary>
       <div className="vendas-grade">
         {campos
           .filter(([, x]) => x !== null && x !== undefined && x !== '')
@@ -188,7 +190,7 @@ function DadosVenda({ v }: { v: Venda }) {
         )}
       </div>
       <Descricao v={v} />
-    </section>
+    </details>
   )
 }
 
