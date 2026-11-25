@@ -39,10 +39,15 @@ Na lista, **Importar do ClickUp**: cola o link do card (ex.: `https://app.clicku
 - Usa `VITE_SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (já existentes na Vercel).
 
 ## Banco
-Script **`supabase/venda_totalsafety.sql`** (só cria objetos novos; pode rodar de novo):
-`vendas_totalsafety` (com `contract_id` → `contracts`), `venda_totalsafety_comentarios`, `venda_totalsafety_anexos`, `venda_totalsafety_historico`, `venda_totalsafety_entregaveis`, a função `pode_ver_vendas_totalsafety()` e o gatilho que grava as datas de "Em andamento"/"Cancelado". Nenhuma tabela existente é alterada (`contract_id` só aponta para `contracts`). O script também atualiza um banco que tinha a versão anterior (status A fazer/Concluído).
-RLS ligado em todas; acesso só para usuários com vínculo aprovado em SST, Diretoria, Admin ou IPA; nenhum acesso anônimo. A venda só nasce pelo webhook ou pela importação (service role, no servidor).
-Anexos vão para o bucket `documents`, pasta `vendas-totalsafety/<id da venda>/`, pelas regras de upload que o sistema já usa.
+Script **`supabase/venda_totalsafety.sql`** (só cria objetos novos; pode rodar de novo): tabelas `vendas_totalsafety` (com `contract_id` → `contracts`), `venda_totalsafety_comentarios`, `venda_totalsafety_anexos`, `venda_totalsafety_historico` (auditoria), `venda_totalsafety_entregaveis`, o gatilho das datas de "Em andamento"/"Cancelado" e a função de acesso. Nenhuma tabela existente é alterada.
+
+Segurança (validado com `supabase db advisors` — nenhum aviso de segurança na feature — e com as regras de RLS/privilégios das skills do Supabase):
+- **Quem acessa**: vínculo aprovado em SST, Diretoria, Admin ou IPA, pela função `private.pode_ver_vendas_totalsafety()` — SECURITY DEFINER num schema que a API **não expõe**, `search_path = ''`, só confere o próprio usuário (`auth.uid()`). Nas políticas vai como `(select ...)`: uma vez por consulta, não por linha.
+- **Permissões mínimas e explícitas** (desde mai/2026 tabela nova pode não ser exposta à API sozinha; e o padrão antigo dava tudo, até DELETE/TRUNCATE): anônimo nada; usuário logado lê, muda **só** `status`, `company_id` e `contract_id` da venda (os dados do ClickUp ficam somente leitura) e só **inclui** comentário/anexo/auditoria/vínculo (nada é alterado nem apagado pela tela); comentário, anexo e auditoria só em nome próprio. A venda nasce só no servidor (webhook/importação, service role).
+- **Índices**: chaves estrangeiras indexadas; comentários paginados por cursor `(created_at, id)` com índice próprio (sem OFFSET).
+- **Teste de RLS**: `supabase/tests/venda_totalsafety_rls.sql` — roda só no banco local, dentro de uma transação desfeita, simulando usuário com acesso, sem acesso e anônimo (como rodar no cabeçalho do arquivo).
+
+Anexos vão para o bucket `documents`, pasta `vendas-totalsafety/<id da venda>/`, pelas regras de upload do sistema (o bucket é público, como no resto do sistema: quem tiver o link abre o arquivo).
 
 > **Antes de publicar**: rodar `supabase/venda_totalsafety.sql` no SQL Editor do Supabase de produção. Sem as tabelas, a aba mostra erro ao carregar e o webhook responde 500.
 
@@ -58,9 +63,11 @@ Banco local no Docker com uma cópia do backup — feito em 2026-11-25 em `C:\Ge
 `npm test` (Vitest, só desenvolvimento — não entra no build). Ficam em `tests/vendas/` (fora de `api/`, porque na Vercel todo arquivo de `api/` vira função) e cobrem só esta aba:
 - `clickup-webhook.test.js` — leitura do card, filtro ganho + TOTALSAFETY, chave opcional, gravação sem duplicar e sem mexer em status/empresa/contrato;
 - `clickup-importar.test.js` — link → id, leitura do card (só GET, token), login/acesso, card que não é venda (422);
-- `api.test.ts` — status e auditoria (mudança concorrente, falha da auditoria), renovação (limites de 60 dias), contrato pelas funções do sistema, importação, paginação dos comentários, vínculo de entregáveis;
+- `api.test.ts` — status e auditoria (mudança concorrente, falha da auditoria), renovação (limites de 60 dias), contrato pelas funções do sistema, importação, paginação dos comentários por cursor, vínculo de entregáveis sem duplicar;
 - `situacao.test.ts` — a etiqueta do Acompanhamento igual à dos cartões do sistema.
 Supabase, storageService e ClickUp são simulados; os dados de card são fictícios (o repositório é público).
+
+Banco: `supabase/tests/venda_totalsafety_rls.sql` (só local, transação desfeita) confere RLS e permissões — quem tem acesso vê e muda o status, não edita dados do ClickUp, não apaga/trunca, não comenta em nome de outro; quem não tem acesso não vê nada; anônimo não lê nem chama a função de acesso. E `supabase db advisors --local` sem avisos de segurança nos objetos da feature.
 
 ## Código
 `src/vendas/` (por feature): `VendasPage.tsx` (lista + rotas), `VendaDetalhe.tsx` (passos e acompanhamento), `api.ts` (Supabase + funções do sistema), `situacao.ts` (etiqueta do entregável pelas regras do sistema), `tipos.ts`, `formato.ts`, `vendas.css` (preso em `.vendas`, cores do tema).

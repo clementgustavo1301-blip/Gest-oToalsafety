@@ -184,22 +184,29 @@ describe('importarDoClickup', () => {
 })
 
 // ---------------------------------------------------------------- comentários (paginação)
-describe('comentarios (páginas)', () => {
-  const linhas = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 'c' + i }))
-  it('página 0: mais novos primeiro, pede uma linha a mais para saber se tem outra página', async () => {
+describe('comentarios (páginas por cursor)', () => {
+  const linhas = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 'c' + i, created_at: `2026-11-25T10:00:${String(59 - i).padStart(2, '0')}+00:00` }))
+  it('primeira página: mais novos primeiro, sem OFFSET, pede uma linha a mais para saber se tem outra', async () => {
     banco.responder = () => ({ data: linhas(api.COMENTARIOS_POR_PAGINA + 1), error: null })
     const p = await api.comentarios('v1')
     expect(p.itens).toHaveLength(api.COMENTARIOS_POR_PAGINA)
-    expect(p.temMais).toBe(true)
+    const ultimo = linhas(api.COMENTARIOS_POR_PAGINA)[api.COMENTARIOS_POR_PAGINA - 1]
+    expect(p.proximo).toEqual({ created_at: ultimo.created_at, id: ultimo.id })
     const r = chamadas()[0]
     expect(r.ops).toContainEqual(['order', 'created_at', { ascending: false }])
-    expect(op(r, 'range')).toEqual(['range', 0, api.COMENTARIOS_POR_PAGINA])
+    expect(r.ops).toContainEqual(['order', 'id', { ascending: false }])
+    expect(op(r, 'limit')).toEqual(['limit', api.COMENTARIOS_POR_PAGINA + 1])
+    expect(op(r, 'range')).toBeUndefined()
+    expect(op(r, 'or')).toBeUndefined()
   })
-  it('página 2 começa em 2 × tamanho; última página → temMais false', async () => {
+  it('próxima página começa depois do cursor (created_at, id) — desempate pelo id', async () => {
     banco.responder = () => ({ data: linhas(3), error: null })
-    const p = await api.comentarios('v1', 2)
-    expect(op(chamadas()[0], 'range')).toEqual(['range', 2 * api.COMENTARIOS_POR_PAGINA, 3 * api.COMENTARIOS_POR_PAGINA])
-    expect(p).toEqual({ itens: linhas(3), temMais: false })
+    const p = await api.comentarios('v1', { created_at: '2026-11-25T10:00:00.5+00:00', id: 'abc' })
+    expect(op(chamadas()[0], 'or')).toEqual([
+      'or',
+      'created_at.lt."2026-11-25T10:00:00.5+00:00",and(created_at.eq."2026-11-25T10:00:00.5+00:00",id.lt.abc)',
+    ])
+    expect(p).toEqual({ itens: linhas(3), proximo: null })
   })
   it('erro → exceção', async () => {
     banco.responder = () => ({ data: null, error: { message: 'x' } })
@@ -209,7 +216,7 @@ describe('comentarios (páginas)', () => {
 
 // ---------------------------------------------------------------- vínculos
 describe('ligarEntregaveis', () => {
-  it('upsert sem duplicar (venda_id, deliverable_id)', async () => {
+  it('já ligado é ignorado (DO NOTHING — só precisa de INSERT)', async () => {
     await api.ligarEntregaveis('v1', ['d1', 'd2'])
     const r = chamadas()[0]
     expect(r.tabela).toBe('venda_totalsafety_entregaveis')
@@ -219,7 +226,7 @@ describe('ligarEntregaveis', () => {
         { venda_id: 'v1', deliverable_id: 'd1' },
         { venda_id: 'v1', deliverable_id: 'd2' },
       ],
-      { onConflict: 'venda_id,deliverable_id' },
+      { onConflict: 'venda_id,deliverable_id', ignoreDuplicates: true },
     ])
   })
   it('lista vazia não chama o banco', async () => {

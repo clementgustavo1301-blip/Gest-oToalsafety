@@ -206,12 +206,15 @@ export async function entregaveisDaVenda(vendaId: string): Promise<string[]> {
   return (data ?? []).map((x) => x.deliverable_id as string)
 }
 
-/** Liga entregáveis (já existentes ou recém-cadastrados) à venda, sem alterar nada neles. */
+/**
+ * Liga entregáveis (já existentes ou recém-cadastrados) à venda, sem alterar nada neles. Já ligado é ignorado
+ * (ON CONFLICT DO NOTHING): só precisa de INSERT — a tela não tem UPDATE nessa tabela.
+ */
 export async function ligarEntregaveis(vendaId: string, ids: string[]) {
   if (!ids.length) return
   const { error } = await supabase
     .from('venda_totalsafety_entregaveis')
-    .upsert(ids.map((deliverable_id) => ({ venda_id: vendaId, deliverable_id })), { onConflict: 'venda_id,deliverable_id' })
+    .upsert(ids.map((deliverable_id) => ({ venda_id: vendaId, deliverable_id })), { onConflict: 'venda_id,deliverable_id', ignoreDuplicates: true })
   falha(error, 'Não foi possível ligar os entregáveis à venda.')
 }
 
@@ -219,22 +222,30 @@ export async function ligarEntregaveis(vendaId: string, ids: string[]) {
 /** Comentários por página. */
 export const COMENTARIOS_POR_PAGINA = 20
 
+/** Posição na lista (último comentário já mostrado): a próxima página começa depois dele. */
+export type CursorComentario = { created_at: string; id: string } | null
+
 /**
- * Uma página de comentários, do mais novo para o mais antigo. Pede um a mais para saber se há outra página
- * (sem contar a tabela toda).
+ * Uma página de comentários, do mais novo para o mais antigo, por cursor (created_at, id) — não por OFFSET:
+ * a consulta usa o índice (venda_id, created_at desc, id desc) em qualquer página e um comentário novo não
+ * empurra a lista. Pede um a mais para saber se há outra página (sem contar a tabela toda).
  */
-export async function comentarios(vendaId: string, pagina = 0): Promise<{ itens: Comentario[]; temMais: boolean }> {
-  const de = pagina * COMENTARIOS_POR_PAGINA
-  const { data, error } = await supabase
-    .from('venda_totalsafety_comentarios')
-    .select('*')
-    .eq('venda_id', vendaId)
+export async function comentarios(vendaId: string, depoisDe: CursorComentario = null): Promise<{ itens: Comentario[]; proximo: CursorComentario }> {
+  let consulta = supabase.from('venda_totalsafety_comentarios').select('*').eq('venda_id', vendaId)
+  if (depoisDe) {
+    // (created_at, id) < cursor — valores entre aspas por causa de ":" e "+" da data
+    const c = `"${depoisDe.created_at}"`
+    consulta = consulta.or(`created_at.lt.${c},and(created_at.eq.${c},id.lt.${depoisDe.id})`)
+  }
+  const { data, error } = await consulta
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
-    .range(de, de + COMENTARIOS_POR_PAGINA)
+    .limit(COMENTARIOS_POR_PAGINA + 1)
   falha(error, 'Não foi possível carregar os comentários.')
   const linhas = (data ?? []) as Comentario[]
-  return { itens: linhas.slice(0, COMENTARIOS_POR_PAGINA), temMais: linhas.length > COMENTARIOS_POR_PAGINA }
+  const itens = linhas.slice(0, COMENTARIOS_POR_PAGINA)
+  const ultimo = itens[itens.length - 1]
+  return { itens, proximo: linhas.length > COMENTARIOS_POR_PAGINA && ultimo ? { created_at: ultimo.created_at, id: ultimo.id } : null }
 }
 
 export async function comentar(vendaId: string, texto: string, autor: string, userId: string) {

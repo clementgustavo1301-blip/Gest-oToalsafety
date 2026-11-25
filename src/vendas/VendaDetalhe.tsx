@@ -33,6 +33,7 @@ import {
   mudarStatus,
   renovacao,
   urlArquivo,
+  type CursorComentario,
   type NovaEmpresa,
 } from './api'
 import { Descricao } from './Descricao'
@@ -570,8 +571,8 @@ function Acompanhamento({ v, irPara }: { v: Venda; irPara: (p: Passo) => void })
   const coms = useInfiniteQuery({
     queryKey: ['comentarios', v.id],
     queryFn: ({ pageParam }) => comentarios(v.id, pageParam),
-    initialPageParam: 0,
-    getNextPageParam: (ultima, todas) => (ultima.temMais ? todas.length : undefined),
+    initialPageParam: null as CursorComentario,
+    getNextPageParam: (ultima) => ultima.proximo ?? undefined,
   })
   const arqs = useQuery({ queryKey: ['anexos', v.id], queryFn: () => anexos(v.id) })
   const hist = useQuery({ queryKey: ['historico', v.id], queryFn: () => historico(v.id) })
@@ -602,7 +603,7 @@ function Acompanhamento({ v, irPara }: { v: Venda; irPara: (p: Passo) => void })
   const r = renovacao(v.contrato?.end_date)
 
   // mais novos primeiro
-  // sem repetir se um comentário novo empurrou a lista entre uma página e outra
+  // (o Map evita repetir se a mesma linha vier em duas páginas)
   const listaComentarios = [...new Map((coms.data?.pages ?? []).flatMap((p) => p.itens).map((c) => [c.id, c])).values()]
   const auditoria = [...(hist.data ?? [])].reverse()
 
