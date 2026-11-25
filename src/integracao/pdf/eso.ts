@@ -49,10 +49,20 @@ export function ehEcosafety(paginas: Pagina[]): boolean {
   return paginas.slice(0, 5).some((p) => p.linhas.some((l) => /24\.724\.770\/0001-45|ecosafetyrn\.com/i.test(textoLinha(l))))
 }
 
+/**
+ * Estrutura do documento do Sistema ESO (vale também para a cópia impressa sem cabeçalho/rodapé do
+ * navegador — ex.: PDF assinado —, que não traz "Sistema ESO" nem a URL sistemaeso).
+ */
+const ESTRUTURA_ESO = [
+  /^AMBIENTES LEVANTADOS \(\d+\)/,
+  /^(INVENTÁRIO DE RISCOS (ACIDENTES \/ MECÂNICOS|ERGONÔMICOS|FÍSICOS|QUÍMICOS|BIOLÓGICOS)|CONTROLE MÉDICO) - /,
+]
+
 export function ehSistemaEso(paginas: Pagina[]): boolean {
-  return paginas
+  const marca = paginas
     .slice(0, 3)
     .some((p) => p.linhas.some((l) => l.itens.some((i) => /sistemaeso|Sistema ESO/i.test(i.str))))
+  return marca || ESTRUTURA_ESO.every((rx) => paginas.some((p) => p.linhas.some((l) => rx.test(textoLinha(l)))))
 }
 
 /** Remove cabeçalho/rodapé repetido de cada página (URL do Sistema ESO, nº da página, data…). */
@@ -83,8 +93,24 @@ function limparPaginacao(paginas: Pagina[]): L[] {
   return out
 }
 
+/**
+ * Título do cargo: "CARGO <NOME> - CBO: <nº>". Sem CBO cadastrado vem só "CARGO <NOME>" — aceito se
+ * estiver em maiúsculas e o nome reaparecer num título de riscos/controle médico (o texto corrido
+ * também tem frases começando com "Cargo").
+ */
+function tituloCargo(t: string, linhas: L[]): [string, string] | null {
+  const m = t.match(/^CARGO (.+?) - CBO: (\d+)/)
+  if (m) return [m[1].trim(), m[2]]
+  const s = t.match(/^CARGO (.+)$/)
+  if (!s || t !== t.toUpperCase()) return null
+  const nome = s[1].trim()
+  const confirma = linhas.some(
+    (x) => x.t === `CONTROLE MÉDICO - ${nome}` || (/^(INVENTÁRIO DE RISCOS|RISCOS) /.test(x.t) && x.t.endsWith(` - ${nome}`)),
+  )
+  return confirma ? [nome, ''] : null
+}
+
 function blocosCargo(linhas: L[]): [string, string, L[]][] {
-  const rx = /^CARGO (.+?) - CBO: (\d+)/
   const fimSecao = /^\d{1,2} – [A-ZÁÉÍÓÚÇ]/
   const res: [string, string, L[]][] = []
   let atual: [string, string, L[]] | null = null
@@ -93,9 +119,9 @@ function blocosCargo(linhas: L[]): [string, string, L[]][] {
       atual = null // fim da seção de cargos (ex.: "10 – GARANTIA…")
       continue
     }
-    const m = ln.t.match(rx)
+    const m = /^CARGO /.test(ln.t) ? tituloCargo(ln.t, linhas) : null
     if (m) {
-      atual = [m[1].trim(), m[2], []]
+      atual = [m[0], m[1], []]
       res.push(atual)
     } else if (atual) atual[2].push(ln)
   }
