@@ -23,15 +23,13 @@ import {
   historico,
   lerVenda,
   ligarEmpresa,
-  mudarStatusEntregavel,
-  STATUS_SISTEMA,
-  statusDaTela,
+  recalcularStatusVenda,
   urlArquivo,
   type NovaEmpresa,
 } from './api'
 import { Descricao } from './Descricao'
-import { dataBr, dataHora, moeda, tamanho } from './formato'
-import { STATUS_VENDA, type Entregavel, type StatusVenda, type Venda } from './tipos'
+import { dataHora, moeda, tamanho } from './formato'
+import { type Venda } from './tipos'
 
 const PASSOS = [
   { id: 'empresa', nome: '1. Empresa', icone: Building2 },
@@ -336,11 +334,11 @@ function Acompanhamento({ v }: { v: Venda }) {
   const recarregar = (...chaves: string[]) => chaves.forEach((c) => qc.invalidateQueries({ queryKey: [c] }))
 
   const gerados = (daEmpresa.data ?? []).filter((d) => (daVenda.data ?? []).includes(d.id))
-  const status = useMutation({
-    mutationFn: ({ entregavel, para }: { entregavel: Entregavel; para: StatusVenda }) =>
-      mudarStatusEntregavel(v, entregavel, para, gerados, autor, userId),
-    onSuccess: () => recarregar('venda', 'vendas', 'historico', 'entregaveis'),
-  })
+  // o status de cada entregável muda nos cartões do sistema; a venda acompanha (todos a fazer / algum andando / todos concluídos)
+  const aoMudar = async () => {
+    await recalcularStatusVenda(v)
+    recarregar('venda', 'vendas', 'entregaveis')
+  }
   const enviarComentario = useMutation({
     mutationFn: () => comentar(v.id, texto, autor, userId),
     onSuccess: () => {
@@ -350,68 +348,26 @@ function Acompanhamento({ v }: { v: Venda }) {
   })
   const enviarAnexo = useMutation({ mutationFn: (f: File) => anexar(v.id, f, autor, userId), onSuccess: () => recarregar('anexos') })
 
-  // data em que cada entregável chegou ao status atual (último registro do histórico)
-  const desde = (id: string) => [...(hist.data ?? [])].reverse().find((h) => h.deliverable_id === id)?.created_at
-
   return (
     <div className="vendas-acomp">
       <section className="card">
         <h3 className="vendas-sub">Entregáveis da venda</h3>
-        <p className="text-subtitle">O status é o do próprio entregável no sistema (A fazer = pendente, Em andamento = em elaboração, Concluído = entregue).</p>
         {daEmpresa.isPending || daVenda.isPending ? (
           <p className="text-subtitle">Carregando entregáveis…</p>
-        ) : !gerados.length ? (
+        ) : !gerados.length || !v.company_id ? (
           <p className="text-subtitle">Nenhum entregável ligado a esta venda ainda (passo 2).</p>
         ) : (
-          <ul className="vendas-entregaveis">
-            {gerados.map((e) => {
-              const atual = statusDaTela(e.status)
-              return (
-                <li key={e.id} className="vendas-entregavel">
-                  <div className="vendas-entregavel-topo">
-                    <b>{e.title}</b>
-                    <div className="vendas-trilha" role="group" aria-label={`Status de ${e.title}`}>
-                      {STATUS_VENDA.map((s) => (
-                        <button
-                          key={s}
-                          className={`vendas-etapa${atual === s ? ' atual' : ''}`}
-                          aria-pressed={atual === s}
-                          disabled={status.isPending || atual === s}
-                          onClick={() => status.mutate({ entregavel: e, para: s })}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="vendas-entregavel-datas text-subtitle">
-                    {e.status !== STATUS_SISTEMA[atual] && <span>status no sistema: {e.status}</span>}
-                    <span>Emissão: {dataBr(e.dataEmissao) || '—'}</span>
-                    <span>Entrega: {dataBr(e.deliveredDate) || '—'}</span>
-                    <span>Validade: {dataBr(e.validityDate) || '—'}</span>
-                    {desde(e.id) && <span>desde {dataHora(desde(e.id))}</span>}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-        {status.isError && <p className="vendas-erro">{erroMsg(status.error)}</p>}
-        {!!gerados.length && v.company_id && (
-          <>
-            <h3 className="vendas-sub">Detalhes dos entregáveis</h3>
-            {/* painel do sistema: remonta quando um status muda aqui, para mostrar o valor novo */}
-            <DeliverablesViewer
-              key={`${(daVenda.data ?? []).join(',')}|${hist.data?.length ?? 0}`}
-              companyId={v.company_id}
-              onlyIds={daVenda.data ?? []}
-              onAdded={async (criados) => {
-                await ligarEntregaveis(v.id, criados.map((c) => c.id))
-                recarregar('venda-entregaveis', 'entregaveis')
-              }}
-              onUpdate={() => recarregar('entregaveis', 'venda')}
-            />
-          </>
+          <DeliverablesViewer
+            key={(daVenda.data ?? []).join(',')}
+            companyId={v.company_id}
+            onlyIds={daVenda.data ?? []}
+            onAdded={async (criados) => {
+              await ligarEntregaveis(v.id, criados.map((c) => c.id))
+              recarregar('venda-entregaveis')
+              await aoMudar()
+            }}
+            onUpdate={aoMudar}
+          />
         )}
         {!!hist.data?.length && (
           <>
