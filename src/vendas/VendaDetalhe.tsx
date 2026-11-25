@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowLeftRight, Building2, CheckCircle2, ClipboardCheck, ExternalLink, FileText, GraduationCap, MessageSquare, Paperclip } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, Building2, CheckCircle2, ClipboardCheck, ExternalLink, FileText, GraduationCap, History, MessageSquare, Paperclip } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import AddContractModal, { type DadosContratoModal } from '../components/AddContractModal'
-import DeliverablesViewer from '../components/DeliverablesViewer'
+import DeliverablesViewer, { STATUS_CONFIG } from '../components/DeliverablesViewer'
 import TrainingCalendar from '../components/TrainingCalendar'
 
 // Integração SGG (aba do sistema) dentro da venda; carregada só quando o passo é aberto
@@ -114,7 +114,7 @@ export function VendaDetalhe({ id }: { id: string }) {
       {passo === 'entregaveis' && <PassoEntregaveis v={v} />}
       {passo === 'treinamento' && <PassoTreinamento v={v} />}
       {passo === 'sgg' && <PassoSgg />}
-      {passo === 'acompanhamento' && <Acompanhamento v={v} />}
+      {passo === 'acompanhamento' && <Acompanhamento v={v} irPara={setPasso} />}
 
       <DadosVenda v={v} />
     </>
@@ -547,9 +547,21 @@ function PassoSgg() {
 }
 
 // ---------------------------------------------------------------- 5. acompanhamento ("mini ClickUp")
-function Acompanhamento({ v }: { v: Venda }) {
+// Resumo (entregáveis e contrato), comentários da equipe, anexos e auditoria (quem mudou o status e quando) — separados.
+// Os entregáveis são geridos no passo 2 (cartões do sistema); aqui só a situação de cada um.
+const CONCLUIDOS = ['entregue', 'nao_se_aplica', 'cancelado']
+
+/** Mesma regra de "vencido" dos cartões: validade passada e não é "Não se aplica"/cancelado. */
+function statusDoCartao(d: { status: string; validityDate?: string | null }) {
+  const hoje = new Date().toISOString().slice(0, 10)
+  if (d.validityDate && d.validityDate.slice(0, 10) < hoje && !['nao_se_aplica', 'cancelado'].includes(d.status)) return 'vencido'
+  return d.status
+}
+
+function Acompanhamento({ v, irPara }: { v: Venda; irPara: (p: Passo) => void }) {
   const qc = useQueryClient()
   const { autor, userId } = useAutor()
+  const iniciar = useIniciar(v)
   const coms = useQuery({ queryKey: ['comentarios', v.id], queryFn: () => comentarios(v.id) })
   const arqs = useQuery({ queryKey: ['anexos', v.id], queryFn: () => anexos(v.id) })
   const hist = useQuery({ queryKey: ['historico', v.id], queryFn: () => historico(v.id) })
@@ -558,13 +570,6 @@ function Acompanhamento({ v }: { v: Venda }) {
   const [texto, setTexto] = useState('')
   const recarregar = (...chaves: string[]) => chaves.forEach((c) => qc.invalidateQueries({ queryKey: [c] }))
 
-  const gerados = (daEmpresa.data ?? []).filter((d) => (daVenda.data ?? []).includes(d.id))
-  const iniciar = useIniciar(v)
-  // o status de cada entregável muda nos botões dos cartões do sistema
-  const aoMudar = async () => {
-    await iniciar()
-    recarregar('entregaveis')
-  }
   const enviarComentario = useMutation({
     mutationFn: () => comentar(v.id, texto, autor, userId),
     onSuccess: () => {
@@ -581,57 +586,104 @@ function Acompanhamento({ v }: { v: Venda }) {
     },
   })
 
+  const naVenda = new Set(daVenda.data ?? [])
+  const itens = (daEmpresa.data ?? []).filter((d) => naVenda.has(d.id))
+  const feitos = itens.filter((d) => CONCLUIDOS.includes(d.status) && statusDoCartao(d) !== 'vencido').length
+  const r = renovacao(v.contrato?.end_date)
+
+  // mais novos primeiro
+  const listaComentarios = [...(coms.data ?? [])].reverse()
+  const auditoria = [...(hist.data ?? [])].reverse()
+
   return (
     <div className="vendas-acomp">
-      <section className="card">
-        <h3 className="vendas-sub">Entregáveis da venda</h3>
-        {daEmpresa.isPending || daVenda.isPending ? (
-          <p className="text-subtitle">Carregando entregáveis…</p>
-        ) : !gerados.length || !v.company_id ? (
-          <p className="text-subtitle">Nenhum entregável ligado a esta venda ainda (passo 2).</p>
-        ) : (
-          <DeliverablesViewer
-            key={(daVenda.data ?? []).join(',')}
-            companyId={v.company_id}
-            onlyIds={daVenda.data ?? []}
-            onAdded={async (criados) => {
-              await ligarEntregaveis(v.id, criados.map((c) => c.id))
-              recarregar('venda-entregaveis')
-              await aoMudar()
-            }}
-            onUpdate={aoMudar}
-          />
-        )}
-        {!!hist.data?.length && (
-          <>
-            <h3 className="vendas-sub">Histórico</h3>
-            <ul className="vendas-hist">
-              {hist.data.map((h) => (
-                <li key={h.id}>
-                  {dataHora(h.created_at)} · {h.autor}: {h.entregavel ? <b>{h.entregavel}</b> : 'venda'} {h.de ?? '—'} → <b>{h.para}</b>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
+      <div className="vendas-acomp-principal">
+        <section className="card">
+          <div className="vendas-cab">
+            <h3 className="vendas-sub">
+              <ClipboardCheck size={15} /> Entregáveis
+            </h3>
+            <button className="btn btn-secondary" onClick={() => irPara('entregaveis')}>
+              Gerenciar no passo 2
+            </button>
+          </div>
+          {daEmpresa.isPending || daVenda.isPending ? (
+            <p className="text-subtitle">Carregando…</p>
+          ) : !itens.length ? (
+            <p className="text-subtitle">Nenhum entregável ligado a esta venda ainda.</p>
+          ) : (
+            <>
+              <div className="vendas-progresso" aria-label={`${feitos} de ${itens.length} concluídos`}>
+                <div style={{ width: `${Math.round((feitos / itens.length) * 100)}%` }} />
+              </div>
+              <p className="text-subtitle">
+                <b>{feitos}</b> de <b>{itens.length}</b> concluídos
+              </p>
+              <ul className="vendas-itens">
+                {itens.map((d) => {
+                  const s = STATUS_CONFIG[statusDoCartao(d)] ?? STATUS_CONFIG.pendente
+                  return (
+                    <li key={d.id}>
+                      <span className="vendas-item-nome">{d.title}</span>
+                      <span className="text-subtitle">{d.validityDate ? `validade ${dataBr(d.validityDate.slice(0, 10))}` : ''}</span>
+                      <span className="vendas-etiqueta" style={{ color: s.color, background: s.bg }}>
+                        {s.icon} {s.label}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+          <div className="vendas-cab vendas-cab-contrato">
+            <span>
+              <FileText size={14} /> Contrato {v.contrato ? <b>{v.contrato.contract_number}</b> : null}
+            </span>
+            <span className={`vendas-renov rn-${r.nivel}`}>{r.texto}</span>
+          </div>
+        </section>
 
-      <section className="card">
+        <section className="card">
+          <h3 className="vendas-sub">
+            <MessageSquare size={15} /> Comentários
+          </h3>
+          <div className="vendas-comentar">
+            <textarea className="vendas-inp" rows={2} placeholder="Escreva um comentário…" value={texto} onChange={(e) => setTexto(e.target.value)} />
+            <button className="btn btn-primary" disabled={!texto.trim() || enviarComentario.isPending} onClick={() => enviarComentario.mutate()}>
+              Comentar
+            </button>
+          </div>
+          {enviarComentario.isError && <p className="vendas-erro">{erroMsg(enviarComentario.error)}</p>}
+          <ul className="vendas-feed">
+            {listaComentarios.map((c) => (
+              <li key={c.id}>
+                <span className="vendas-avatar" aria-hidden>
+                  {(c.autor ?? '?').trim().charAt(0).toUpperCase()}
+                </span>
+                <div>
+                  <span className="text-subtitle">
+                    <b>{c.autor}</b> · {dataHora(c.created_at)}
+                  </span>
+                  <p>{c.texto}</p>
+                </div>
+              </li>
+            ))}
+            {!listaComentarios.length && <li className="text-subtitle">Nenhum comentário.</li>}
+          </ul>
+        </section>
+      </div>
+
+      <div className="vendas-acomp-principal">
+      <section className="card vendas-acomp-lado">
         <h3 className="vendas-sub">
           <Paperclip size={15} /> Anexos
         </h3>
         <ul className="vendas-anexos">
           {v.anexos_clickup.map((a) => (
             <li key={a.id}>
-              {a.url ? (
-                <a href={a.url} target="_blank" rel="noreferrer">
-                  {a.nome}
-                </a>
-              ) : (
-                <a href={v.clickup_url ?? '#'} target="_blank" rel="noreferrer" title="Abrir no card do ClickUp">
-                  {a.nome}
-                </a>
-              )}{' '}
+              <a href={a.url ?? v.clickup_url ?? '#'} target="_blank" rel="noreferrer" title={a.url ? undefined : 'Abrir no card do ClickUp'}>
+                {a.nome}
+              </a>
               <span className="text-subtitle">ClickUp · {tamanho(a.tamanho)}</span>
             </li>
           ))}
@@ -639,7 +691,7 @@ function Acompanhamento({ v }: { v: Venda }) {
             <li key={a.id}>
               <a href={urlArquivo(a.caminho)} target="_blank" rel="noreferrer">
                 {a.nome}
-              </a>{' '}
+              </a>
               <span className="text-subtitle">
                 {a.autor} · {dataHora(a.created_at)} · {tamanho(a.tamanho)}
               </span>
@@ -665,25 +717,25 @@ function Acompanhamento({ v }: { v: Venda }) {
 
       <section className="card">
         <h3 className="vendas-sub">
-          <MessageSquare size={15} /> Comentários
+          <History size={15} /> Auditoria
         </h3>
-        <ul className="vendas-coments">
-          {(coms.data ?? []).map((c) => (
-            <li key={c.id}>
+        <p className="text-subtitle">Mudanças de status da venda: quem e quando.</p>
+        <ul className="vendas-auditoria">
+          {auditoria.map((h) => (
+            <li key={h.id}>
               <span className="text-subtitle">
-                {c.autor} · {dataHora(c.created_at)}
+                {dataHora(h.created_at)} · {h.autor}
               </span>
-              <p>{c.texto}</p>
+              <span>
+                {h.entregavel ? <b>{h.entregavel}: </b> : null}
+                {h.de ?? '—'} → <b>{h.para}</b>
+              </span>
             </li>
           ))}
-          {!coms.data?.length && <li className="text-subtitle">Nenhum comentário.</li>}
+          {!auditoria.length && <li className="text-subtitle">Nenhuma mudança ainda.</li>}
         </ul>
-        <textarea className="vendas-inp" rows={3} placeholder="Escreva um comentário…" value={texto} onChange={(e) => setTexto(e.target.value)} />
-        <button className="btn btn-primary" disabled={!texto.trim() || enviarComentario.isPending} onClick={() => enviarComentario.mutate()}>
-          Comentar
-        </button>
-        {enviarComentario.isError && <p className="vendas-erro">{erroMsg(enviarComentario.error)}</p>}
       </section>
+      </div>
     </div>
   )
 }

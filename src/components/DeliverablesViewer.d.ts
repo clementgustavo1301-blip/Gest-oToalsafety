@@ -11,5 +11,8 @@ export interface DeliverablesViewerProps {
   onAdded?: ((criados: EntregavelSistema[]) => void | Promise<void>) | null;
 }
 
+/** Etiquetas de status dos cartões (rótulo, ícone e cores). */
+export const STATUS_CONFIG: Record<string, { label: string; icon: ReactElement; color: string; bg: string }>;
+
 declare function DeliverablesViewer(props: DeliverablesViewerProps): ReactElement;
 export default DeliverablesViewer;

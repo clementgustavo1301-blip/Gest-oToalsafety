@@ -31,7 +31,8 @@ const TYPE_CONFIG = {
   visita_tecnica: { label: 'Visita Técnica', icon: <FileText size={16} />, color: '#059669', bg: '#d1fae5' },
 };
 
-const STATUS_CONFIG = {
+// exportado também para a aba Venda Totalsafety (mesmas etiquetas dos cartões)
+export const STATUS_CONFIG = {
   vencido: { label: 'Vencido', icon: <AlertTriangle size={14} />, color: '#dc2626', bg: '#fee2e2' },
   entregue: { label: 'Entregue', icon: <CheckCircle size={14} />, color: 'var(--secondary-hover)', bg: 'var(--secondary-light)' },
   feito: { label: 'Feito', icon: <CheckCircle size={14} />, color: 'var(--secondary-hover)', bg: 'var(--secondary-light)' },

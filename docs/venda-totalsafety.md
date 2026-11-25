@@ -8,7 +8,7 @@ Aba **Venda Totalsafety** (`/vendas-totalsafety`, menu para SST, Diretoria/Admin
 2. **Entregáveis** — o **painel de Entregáveis do sistema** (`DeliverablesViewer`) só com os da venda: "Registrar Entregável" (o mesmo formulário), "Cadastrar em Lote", cartões, Tornar Pendente/Marcar Entregue, editar, anexar PDF. O que for cadastrado ali fica ligado à venda; dá também para ligar entregáveis que a empresa já tem (sem alterá-los).
 3. **Palestra/Treinamento** — o **calendário de treinamentos da empresa** (`TrainingCalendar`, o da aba Calendário) com o "Novo Agendamento na Agenda".
 4. **Integração SGG** — a própria aba Integração, aberta dentro da venda.
-5. **Acompanhamento ("mini ClickUp")** — os cartões de entregável do próprio sistema (DeliverablesViewer, só os da venda; o status de cada um muda pelos botões dos cartões), descrição do card (formatada), comentários, anexos (os do card + enviados) e histórico.
+5. **Acompanhamento ("mini ClickUp")** — separado em: **Entregáveis** (progresso "N de M concluídos", cada um com a etiqueta de status dos cartões do sistema — `STATUS_CONFIG` exportado do `DeliverablesViewer` — e a validade; a gestão fica no passo 2), contrato com o aviso de renovação, **Comentários** da equipe, **Anexos** (os do card + enviados) e **Auditoria** (mudanças de status da venda: quem e quando). Comentário e auditoria não se misturam.
 
 ## Status da venda (é um contrato — não tem "Concluído")
 - **Aguardando iniciar** — como chega do ClickUp, sem nenhuma ação na tela.

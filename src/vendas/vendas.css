@@ -62,9 +62,31 @@
 .vendas-tabela { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
 .vendas-tabela th, .vendas-tabela td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); }
 .vendas-tabela th { color: var(--text-secondary); font-weight: 600; }
+/* acompanhamento: coluna principal (resumo + atividade) e lateral (anexos), cada uma empilha sozinha */
 .vendas-acomp { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0.75rem; align-items: start; }
-.vendas-acomp > section:first-child { grid-row: span 2; }
-@media (max-width: 900px) { .vendas-acomp { grid-template-columns: 1fr; } .vendas-acomp > section:first-child { grid-row: auto; } }
+.vendas-acomp-principal { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+@media (max-width: 900px) { .vendas-acomp { grid-template-columns: 1fr; } }
+.vendas-cab { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.vendas-cab .vendas-sub { margin: 0; }
+.vendas-cab-contrato { border-top: 1px solid var(--border); margin-top: 0.75rem; padding-top: 0.6rem; font-size: 0.82rem; }
+.vendas-cab-contrato > span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.vendas-cab-contrato .vendas-renov { margin: 0; }
+.vendas-progresso { height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; margin: 0.75rem 0 0.35rem; }
+.vendas-progresso > div { height: 100%; background: var(--success); border-radius: 999px; transition: width 0.3s; }
+.vendas-itens { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; }
+.vendas-itens li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.75rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+.vendas-itens li:last-child { border-bottom: 0; }
+.vendas-item-nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vendas-etiqueta { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.72rem; font-weight: 600; padding: 0.2rem 0.55rem; border-radius: 999px; white-space: nowrap; }
+.vendas-comentar { display: flex; gap: 0.5rem; align-items: flex-end; margin: 0.6rem 0 0.4rem; }
+.vendas-comentar .vendas-inp { flex: 1; resize: vertical; }
+.vendas-feed { list-style: none; margin: 0.6rem 0 0; padding: 0; display: flex; flex-direction: column; }
+.vendas-feed li { display: flex; gap: 0.6rem; padding: 0.6rem 0; border-top: 1px solid var(--border); font-size: 0.84rem; }
+.vendas-feed p { margin: 0.15rem 0 0; white-space: pre-wrap; }
+.vendas-auditoria { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; font-size: 0.8rem; }
+.vendas-auditoria li { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.45rem 0; border-top: 1px solid var(--border); }
+.vendas-avatar { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 0.75rem; font-weight: 700; background: var(--primary-light); color: var(--primary); }
+.vendas-acomp-lado .vendas-anexos li { display: flex; flex-direction: column; }
 .vendas-trilha { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
 .vendas-etapa {
   display: flex; flex-direction: column; gap: 0.2rem; padding: 0.55rem; border-radius: var(--radius-md);
