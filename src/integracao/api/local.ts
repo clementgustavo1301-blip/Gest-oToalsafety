@@ -57,9 +57,10 @@ export async function carregarFichas(): Promise<FichasSalvas | null> {
   return ler<FichasSalvas>(CHAVE_FICHAS)
 }
 
-export async function processarFicha(arquivo: File): Promise<FichasSalvas> {
+/** onProgresso: páginas já lidas pelo OCR (só quando o PDF é imagem). */
+export async function processarFicha(arquivo: File, onProgresso?: (feitas: number, total: number) => void): Promise<FichasSalvas> {
   const { lerFichaRegistro } = await import('../pdf')
-  const salvo = { arquivo: arquivo.name, lidoEm: new Date().toISOString(), fichas: await lerFichaRegistro(arquivo) }
+  const salvo = { arquivo: arquivo.name, lidoEm: new Date().toISOString(), fichas: await lerFichaRegistro(arquivo, onProgresso) }
   try {
     localStorage.setItem(CHAVE_FICHAS, JSON.stringify(salvo))
   } catch {

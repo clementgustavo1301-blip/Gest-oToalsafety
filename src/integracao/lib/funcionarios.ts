@@ -21,6 +21,8 @@ export interface LinhaFuncionario {
   sugestao: SugestaoSexo
   /** sexo escolhido na tela (não é sugestão) */
   sexoManual: boolean
+  /** sexo veio escrito na própria ficha (modelo "Registro de empregado") */
+  sexoDaFicha: boolean
   cargo?: SggCargo
   /** cargos do SGG possíveis (mesmo CBO ou nome) quando não deu para decidir sozinho */
   cargosPossiveis: SggCargo[]
@@ -98,7 +100,9 @@ export function planoFuncionarios(
   return fichas.map((f) => {
     const sugestao = sugerirSexo(f.nome)
     const sexoManual = !!cfg.funcSexo[f.cpf]
-    const sexo = cfg.funcSexo[f.cpf] ?? sugestao.sexo
+    // ordem: escolhido na tela > escrito na ficha > sugerido pelo nome
+    const sexoDaFicha = !sexoManual && !!f.sexo
+    const sexo = cfg.funcSexo[f.cpf] ?? f.sexo ?? sugestao.sexo
 
     const auto = cargosDaFuncao(f, cargos)
     const cargoEscolhido = cargos.find((c) => c.id_cargo === cfg.funcCargo[f.cpf])
@@ -111,7 +115,8 @@ export function planoFuncionarios(
     let status: Status = existente ? 'existe' : 'falta'
     let motivo: string | undefined
     if (!existente) {
-      if (f.data_rescisao) motivo = `Rescisão em ${f.data_rescisao} — não é cadastrado como ativo`
+      if (f.alertas?.length) motivo = f.alertas.join('; ')
+      else if (f.data_rescisao) motivo = `Rescisão em ${f.data_rescisao} — não é cadastrado como ativo`
       else if (!isoDe(f.data_admissao) || !isoDe(f.data_nascimento)) motivo = 'Data de admissão ou de nascimento não lida na ficha'
       else if (!cargo)
         motivo = auto.possiveis.length
@@ -157,6 +162,7 @@ export function planoFuncionarios(
       sexo,
       sugestao,
       sexoManual,
+      sexoDaFicha,
       cargo,
       cargosPossiveis: auto.possiveis.length ? auto.possiveis : cargos,
       setor,

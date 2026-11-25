@@ -16,7 +16,7 @@ src/integracao/
   etapas/ components/  telas
 api/sgg.js             repasse ao SGG (função da Vercel)
 ```
-Fora desta pasta, só: rota em `src/App.jsx`, item de menu em `src/components/Sidebar.jsx` e as dependências `@tanstack/react-query`, `@tanstack/react-table` e `xlsx` (SheetJS, do CDN oficial) no `package.json`.
+Fora desta pasta, só: rota em `src/App.jsx`, item de menu em `src/components/Sidebar.jsx` e as dependências `@tanstack/react-query`, `@tanstack/react-table`, `xlsx` (SheetJS, do CDN oficial) e `tesseract.js` (OCR) no `package.json`.
 
 ## Como o SGG é chamado
 O SGG não aceita chamada direta do navegador (CORS) e a chave não pode ir para o browser. A tela chama **`/api/sgg?sgg_recurso=<recurso>&…`** com o token de login do Supabase; a função `api/sgg.js`:
@@ -35,6 +35,8 @@ Envia-se a **"Ficha de registro dos empregados"** (PDF, uma página por funcion�
 - **setor**: o setor ao qual esse cargo está vinculado no SGG (etapa Cargos);
 - **sexo**: sugerido pelo primeiro nome (`lib/sexo.ts`, só no navegador); sem palpite fica **M**, marcado para conferir.
 Quem já está no SGG (mesmo CPF) aparece como "Já existe". Código: `pdf/ficha.ts`, `lib/funcionarios.ts`, `etapas/EtapaFuncionarios.tsx`.
+
+Também aceita o modelo **"Registro de empregado"** (`pdf/registro.ts`), que traz o sexo. Quando o PDF é só imagem, é lido por **OCR no navegador** (`pdf/ocr.ts`, tesseract.js 7 em português): baixa só o motor e o pacote de idioma (CDN jsDelivr, 1ª vez; depois cache) — nenhum dado sai do navegador; ~10 s por página. CPF é conferido pelo dígito verificador e datas são validadas; se não conferir, a linha fica bloqueada para conferir na ficha.
 
 ## Dados
 O resultado da leitura dos PDFs (inclusive os dados pessoais da ficha de registro) e as escolhas da tela ficam no **localStorage** do navegador (chaves `ipaplus.*`); nada é gravado no Supabase.
