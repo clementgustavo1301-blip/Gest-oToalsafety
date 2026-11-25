@@ -690,7 +690,7 @@ const TrainingCertificatesPage = () => {
     if (roleKey.startsWith('instructor_')) {
       const idx = parseInt(roleKey.replace('instructor_', ''), 10);
       const inst = (formData.instructors && formData.instructors[idx]) || activeTurma?.instructors?.[idx];
-      name = inst?.name || `Instrutor #${idx + 1}`;
+      name = inst?.name || 'Instrutor';
       title = inst?.role || 'Instrutor(a)';
     } else if (roleKey === 'instructor') {
       const inst = (formData.instructors && formData.instructors[0]) || activeTurma?.instructors?.[0];
@@ -2020,7 +2020,7 @@ const TrainingCertificatesPage = () => {
 
   const instructorRoles = activeInstructors.map((inst, idx) => ({
     key: idx === 0 ? 'instructor' : `instructor_${idx}`,
-    label: activeInstructors.length > 1 ? `Instrutor(a) #${idx + 1}` : 'Instrutor(a)',
+    label: 'Instrutor(a)',
     name: inst.name,
     roleTitle: inst.role || 'Instrutor',
     registration: inst.registration || ''
@@ -2076,7 +2076,7 @@ const TrainingCertificatesPage = () => {
     const sigImg = currentTurmaSignatures?.[sigKey]?.dataUrl || (idx === 0 ? currentTurmaSignatures?.instructor?.dataUrl : null) || getInstructorSignatureUrl(inst.name);
     m1SignerColumns.push({
       key: sigKey,
-      roleLabel: activeInstructors.length > 1 ? `INSTRUTOR #${idx + 1}:` : 'INSTRUTOR:',
+      roleLabel: 'INSTRUTOR:',
       name: inst.name ? inst.name.trim().toUpperCase() : '',
       registration: formatSignerRegistration(inst.registration, true),
       sigImg
@@ -2115,7 +2115,7 @@ const TrainingCertificatesPage = () => {
     const sigImg = currentTurmaSignatures?.[sigKey]?.dataUrl || (idx === 0 ? currentTurmaSignatures?.instructor?.dataUrl : null) || getInstructorSignatureUrl(inst.name);
     m2SignerColumns.push({
       key: sigKey,
-      roleLabel: activeInstructors.length > 1 ? `INSTRUTOR #${idx + 1}:` : 'INSTRUTOR:',
+      roleLabel: 'INSTRUTOR:',
       name: inst.name ? inst.name.trim().toUpperCase() : '',
       registration: formatSignerRegistration(inst.registration, true),
       sigImg
@@ -2408,7 +2408,7 @@ const TrainingCertificatesPage = () => {
                         <div className="tc-instructor-row" key={inst.id || index} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.65rem' }}>
                           <div className="tc-instructor-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                             <span style={{ fontWeight: '600', fontSize: '0.8rem' }}>
-                              {formInstructors.length > 1 ? `Instrutor #${index + 1}` : 'Instrutor'}
+                              Instrutor
                             </span>
                             <button
                               type="button"
@@ -4833,7 +4833,7 @@ const TrainingCertificatesPage = () => {
         const signersList = [
           ...modalInstructors.map((inst, idx) => ({
             key: idx === 0 ? 'instructor' : `instructor_${idx}`,
-            label: modalInstructors.length > 1 ? `Instrutor #${idx + 1}` : 'Instrutor(a)',
+            label: 'Instrutor(a)',
             name: inst.name,
             role: inst.role || 'Instrutor(a)',
             instructorId: inst.id
