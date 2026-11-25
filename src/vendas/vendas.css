@@ -62,3 +62,20 @@
 .vendas-coments p { margin: 0.15rem 0 0; white-space: pre-wrap; }
 .vendas-coments + .vendas-inp { margin-bottom: 0.45rem; }
 .vendas-upload { cursor: pointer; }
+
+/* descrição do card (markdown do ClickUp) */
+.vendas-descricao { border-top: 1px solid var(--border); padding-top: 0.4rem; font-size: 0.84rem; line-height: 1.5; }
+.vendas-descricao .vendas-sub { margin-top: 0.2rem; }
+.vendas-descricao p { margin: 0 0 0.5rem; }
+.vendas-descricao ul, .vendas-descricao ol { margin: 0 0 0.5rem; padding-left: 1.3rem; }
+.vendas-descricao li { margin: 0.1rem 0; }
+.vendas-descricao a { word-break: break-all; }
+.vendas-descricao p { white-space: pre-line; } /* texto puro do card: uma linha por item */
+
+/* entregáveis da venda: cada um com os 3 status */
+.vendas-entregaveis { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.vendas-entregavel { list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.55rem 0.65rem; }
+.vendas-entregavel-topo { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.vendas-entregavel .vendas-trilha { display: flex; gap: 0.3rem; }
+.vendas-entregavel .vendas-etapa { padding: 0.25rem 0.6rem; font-size: 0.76rem; font-weight: 600; }
+.vendas-entregavel-datas { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin-top: 0.35rem; }

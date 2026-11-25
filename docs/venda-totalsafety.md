@@ -7,7 +7,7 @@ Aba **Venda Totalsafety** (`/vendas-totalsafety`, menu para SST, Diretoria/Admin
 1. **Empresa** — acha a empresa pelo CNPJ; se não existir, cadastra (com grupo novo ou existente) pelas mesmas funções do sistema.
 2. **Entregáveis** — marca os contratados (lista padrão: PGR, PCMSO, LTCAT…). Os que não existem são criados na empresa; os que **já existem só são ligados à venda — nunca alterados**.
 3. **Integração SGG** — atalho para a aba Integração.
-4. **Acompanhamento ("mini ClickUp")** — 3 status (**A fazer / Em andamento / Concluído**) com a data de cada um e o histórico, **comentários**, **anexos** (os do card do ClickUp + arquivos enviados) e os **documentos gerados com suas datas** (emissão, entrega, validade).
+4. **Acompanhamento ("mini ClickUp")** — cada **entregável** da venda com 3 status (**A fazer / Em andamento / Concluído**), que são o **status real do entregável no sistema** (pendente / em_elaboracao / entregue — "Concluído" grava a data de entrega se estiver vazia), e as datas do documento (emissão, entrega, validade, desde quando está no status). O status da venda é calculado: todos a fazer → A fazer; algum andando → Em andamento; todos concluídos → Concluído. Na venda: a **descrição do card** (formatada), **comentários**, **anexos** (os do card + arquivos enviados) e o histórico de mudanças. A mudança de status só altera `status` e `delivered_date` (não usa o `updateDeliverable` do sistema, que zera a validade de laudos).
 
 ## Como a venda chega (webhook)
 `POST /api/clickup-webhook` (`api/clickup-webhook.js`), com o **card completo** no corpo — o mesmo formato do GET de tarefa do ClickUp (solto ou embrulhado em `{ "payload": {...} }`). Não consulta o ClickUp.

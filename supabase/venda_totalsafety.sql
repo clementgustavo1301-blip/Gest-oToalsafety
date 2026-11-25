@@ -52,6 +52,7 @@ create table if not exists public.vendas_totalsafety (
   dados_clickup jsonb,
   -- empresa do sistema ligada à venda (achada pelo CNPJ ou cadastrada na tela)
   company_id uuid references public.companies (id) on delete set null,
+  -- resumo calculado pela tela a partir dos entregáveis (todos a fazer / algum andando / todos concluídos)
   status text not null default 'A fazer' check (status in ('A fazer', 'Em andamento', 'Concluído')),
   em_andamento_em timestamptz,
   concluido_em timestamptz,
@@ -86,7 +87,7 @@ create table if not exists public.venda_totalsafety_anexos (
 );
 create index if not exists venda_ts_anexos_venda_idx on public.venda_totalsafety_anexos (venda_id);
 
--- ---------------------------------------------------------------- histórico de status (datas de cada mudança)
+-- ---------------------------------------------------------------- histórico de status dos entregáveis da venda (datas de cada mudança)
 create table if not exists public.venda_totalsafety_historico (
   id uuid primary key default gen_random_uuid(),
   venda_id uuid not null references public.vendas_totalsafety (id) on delete cascade,
@@ -97,6 +98,10 @@ create table if not exists public.venda_totalsafety_historico (
   created_at timestamptz not null default now()
 );
 create index if not exists venda_ts_historico_venda_idx on public.venda_totalsafety_historico (venda_id);
+-- o status é de cada entregável: o histórico guarda qual entregável mudou (de/para = A fazer / Em andamento / Concluído)
+alter table public.venda_totalsafety_historico
+  add column if not exists deliverable_id uuid references public.deliverables (id) on delete set null,
+  add column if not exists entregavel text;
 
 -- ---------------------------------------------------------------- entregáveis gerados pela venda
 create table if not exists public.venda_totalsafety_entregaveis (

@@ -51,3 +51,4 @@ export function addDeliverable(deliverable: {
 }): Promise<EntregavelSistema | null>;
 export function uploadDocument(file: File, folderPath: string, options?: { skipCompression?: boolean }): Promise<string | null>;
 export function getDocumentUrl(filePath: string): string;
+export function invalidateStorageCache(keys?: string[] | null): void;

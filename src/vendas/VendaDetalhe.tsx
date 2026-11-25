@@ -19,12 +19,15 @@ import {
   historico,
   lerVenda,
   ligarEmpresa,
-  mudarStatus,
+  mudarStatusEntregavel,
+  STATUS_SISTEMA,
+  statusDaTela,
   urlArquivo,
   type NovaEmpresa,
 } from './api'
+import { Descricao } from './Descricao'
 import { dataBr, dataHora, moeda, tamanho } from './formato'
-import { STATUS_VENDA, type Venda } from './tipos'
+import { STATUS_VENDA, type Entregavel, type StatusVenda, type Venda } from './tipos'
 
 const PASSOS = [
   { id: 'empresa', nome: '1. Empresa', icone: Building2 },
@@ -121,12 +124,7 @@ function DadosVenda({ v }: { v: Venda }) {
           </div>
         )}
       </div>
-      {v.escopo && (
-        <details className="vendas-escopo">
-          <summary>Descrição e escopo (do ClickUp)</summary>
-          <pre>{v.escopo.replace(/\*\*/g, '')}</pre>
-        </details>
-      )}
+      <Descricao v={v} />
     </section>
   )
 }
@@ -372,9 +370,11 @@ function Acompanhamento({ v }: { v: Venda }) {
   const [texto, setTexto] = useState('')
   const recarregar = (...chaves: string[]) => chaves.forEach((c) => qc.invalidateQueries({ queryKey: [c] }))
 
+  const gerados = (daEmpresa.data ?? []).filter((d) => (daVenda.data ?? []).includes(d.id))
   const status = useMutation({
-    mutationFn: (para: (typeof STATUS_VENDA)[number]) => mudarStatus(v, para, autor, userId),
-    onSuccess: () => recarregar('venda', 'vendas', 'historico'),
+    mutationFn: ({ entregavel, para }: { entregavel: Entregavel; para: StatusVenda }) =>
+      mudarStatusEntregavel(v, entregavel, para, gerados, autor, userId),
+    onSuccess: () => recarregar('venda', 'vendas', 'historico', 'entregaveis'),
   })
   const enviarComentario = useMutation({
     mutationFn: () => comentar(v.id, texto, autor, userId),
@@ -385,33 +385,65 @@ function Acompanhamento({ v }: { v: Venda }) {
   })
   const enviarAnexo = useMutation({ mutationFn: (f: File) => anexar(v.id, f, autor, userId), onSuccess: () => recarregar('anexos') })
 
-  const datas: Record<string, string | null> = { 'A fazer': v.recebido_em, 'Em andamento': v.em_andamento_em, Concluído: v.concluido_em }
-  const gerados = (daEmpresa.data ?? []).filter((d) => (daVenda.data ?? []).includes(d.id))
+  // data em que cada entregável chegou ao status atual (último registro do histórico)
+  const desde = (id: string) => [...(hist.data ?? [])].reverse().find((h) => h.deliverable_id === id)?.created_at
 
   return (
     <div className="vendas-acomp">
       <section className="card">
-        <h3 className="vendas-sub">Status</h3>
-        <div className="vendas-trilha">
-          {STATUS_VENDA.map((s) => (
-            <button key={s} className={`vendas-etapa${v.status === s ? ' atual' : ''}`} disabled={status.isPending || v.status === s} onClick={() => status.mutate(s)}>
-              <b>{s}</b>
-              <span className="text-subtitle">{datas[s] ? dataHora(datas[s]) : '—'}</span>
-            </button>
-          ))}
-        </div>
-        {status.isError && <p className="vendas-erro">{erroMsg(status.error)}</p>}
-        {!!hist.data?.length && (
-          <ul className="vendas-hist">
-            {hist.data.map((h) => (
-              <li key={h.id}>
-                {dataHora(h.created_at)} · {h.autor}: {h.de ?? '—'} → <b>{h.para}</b>
-              </li>
-            ))}
+        <h3 className="vendas-sub">Entregáveis da venda</h3>
+        <p className="text-subtitle">O status é o do próprio entregável no sistema (A fazer = pendente, Em andamento = em elaboração, Concluído = entregue).</p>
+        {daEmpresa.isPending || daVenda.isPending ? (
+          <p className="text-subtitle">Carregando entregáveis…</p>
+        ) : !gerados.length ? (
+          <p className="text-subtitle">Nenhum entregável ligado a esta venda ainda (passo 2).</p>
+        ) : (
+          <ul className="vendas-entregaveis">
+            {gerados.map((e) => {
+              const atual = statusDaTela(e.status)
+              return (
+                <li key={e.id} className="vendas-entregavel">
+                  <div className="vendas-entregavel-topo">
+                    <b>{e.title}</b>
+                    <div className="vendas-trilha" role="group" aria-label={`Status de ${e.title}`}>
+                      {STATUS_VENDA.map((s) => (
+                        <button
+                          key={s}
+                          className={`vendas-etapa${atual === s ? ' atual' : ''}`}
+                          aria-pressed={atual === s}
+                          disabled={status.isPending || atual === s}
+                          onClick={() => status.mutate({ entregavel: e, para: s })}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="vendas-entregavel-datas text-subtitle">
+                    {e.status !== STATUS_SISTEMA[atual] && <span>status no sistema: {e.status}</span>}
+                    <span>Emissão: {dataBr(e.dataEmissao) || '—'}</span>
+                    <span>Entrega: {dataBr(e.deliveredDate) || '—'}</span>
+                    <span>Validade: {dataBr(e.validityDate) || '—'}</span>
+                    {desde(e.id) && <span>desde {dataHora(desde(e.id))}</span>}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         )}
-        <TabelaEntregaveis lista={gerados} titulo="Documentos gerados (datas)" />
-        {!gerados.length && <p className="text-subtitle">Nenhum entregável gerado por esta venda ainda (passo 2).</p>}
+        {status.isError && <p className="vendas-erro">{erroMsg(status.error)}</p>}
+        {!!hist.data?.length && (
+          <>
+            <h3 className="vendas-sub">Histórico</h3>
+            <ul className="vendas-hist">
+              {hist.data.map((h) => (
+                <li key={h.id}>
+                  {dataHora(h.created_at)} · {h.autor}: {h.entregavel ? <b>{h.entregavel}</b> : 'venda'} {h.de ?? '—'} → <b>{h.para}</b>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </section>
 
       <section className="card">

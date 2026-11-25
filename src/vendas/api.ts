@@ -11,6 +11,7 @@ import {
   getCompanies,
   getDocumentUrl,
   getGroups,
+  invalidateStorageCache,
   uploadDocument,
 } from '../services/storageService'
 import type { Anexo, Comentario, Empresa, Entregavel, Grupo, Historico, StatusVenda, Venda } from './tipos'
@@ -31,11 +32,59 @@ export async function lerVenda(id: string): Promise<Venda | null> {
   return data as Venda | null
 }
 
-/** Muda o status e registra no histórico (as datas de andamento/conclusão o banco preenche). */
-export async function mudarStatus(venda: Venda, para: StatusVenda, autor: string, userId: string) {
-  const { error } = await supabase.from('vendas_totalsafety').update({ status: para }).eq('id', venda.id)
-  falha(error, 'Não foi possível mudar o status.')
-  await supabase.from('venda_totalsafety_historico').insert({ venda_id: venda.id, de: venda.status, para, autor, user_id: userId })
+// ---------------------------------------------------------------- status (é de cada entregável)
+/** Os 3 status da tela ↔ status real do entregável no sistema (tela Entregáveis, relatórios). */
+export const STATUS_SISTEMA: Record<StatusVenda, string> = {
+  'A fazer': 'pendente',
+  'Em andamento': 'em_elaboracao',
+  Concluído: 'entregue',
+}
+
+/** Status do sistema → um dos 3 da tela (os demais contam como "a fazer" ou "concluído"). */
+export function statusDaTela(statusSistema: string): StatusVenda {
+  if (statusSistema === 'em_elaboracao') return 'Em andamento'
+  if (['entregue', 'nao_se_aplica', 'cancelado'].includes(statusSistema)) return 'Concluído'
+  return 'A fazer' // pendente, agendado, adiado
+}
+
+/** Status da venda a partir dos entregáveis dela. */
+export function statusDaVenda(entregaveis: { status: string }[]): StatusVenda {
+  if (!entregaveis.length) return 'A fazer'
+  const s = entregaveis.map((e) => statusDaTela(e.status))
+  if (s.every((x) => x === 'Concluído')) return 'Concluído'
+  if (s.every((x) => x === 'A fazer')) return 'A fazer'
+  return 'Em andamento'
+}
+
+/**
+ * Muda o status de um entregável (status real do sistema) e registra no histórico da venda.
+ * Só altera status e data de entrega — de propósito não usa o updateDeliverable do sistema, que também
+ * zera a validade de laudos a cada atualização. Depois recalcula o status da venda.
+ */
+export async function mudarStatusEntregavel(
+  venda: Venda,
+  entregavel: Entregavel,
+  para: StatusVenda,
+  todos: Entregavel[],
+  autor: string,
+  userId: string,
+) {
+  const mudancas: Record<string, string> = { status: STATUS_SISTEMA[para] }
+  if (para === 'Concluído' && !entregavel.deliveredDate) mudancas.delivered_date = new Date().toISOString().slice(0, 10)
+  const { error } = await supabase.from('deliverables').update(mudancas).eq('id', entregavel.id)
+  falha(error, 'Não foi possível mudar o status do entregável.')
+  invalidateStorageCache(['deliverables'])
+  await supabase.from('venda_totalsafety_historico').insert({
+    venda_id: venda.id,
+    deliverable_id: entregavel.id,
+    entregavel: entregavel.title,
+    de: statusDaTela(entregavel.status),
+    para,
+    autor,
+    user_id: userId,
+  })
+  const novo = statusDaVenda(todos.map((e) => (e.id === entregavel.id ? { status: STATUS_SISTEMA[para] } : e)))
+  if (novo !== venda.status) await supabase.from('vendas_totalsafety').update({ status: novo }).eq('id', venda.id)
 }
 
 export async function ligarEmpresa(vendaId: string, companyId: string) {

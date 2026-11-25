@@ -21,6 +21,8 @@ export interface Venda {
   whatsapp: string | null
   data_prevista: string | null
   anexos_clickup: { id: string; nome: string; url: string | null; tamanho: number | null; data: string | null }[]
+  /** card completo como chegou do ClickUp */
+  dados_clickup: Record<string, unknown> | null
   company_id: string | null
   status: StatusVenda
   em_andamento_em: string | null
@@ -52,6 +54,9 @@ export interface Anexo {
 export interface Historico {
   id: string
   venda_id: string
+  /** entregável que mudou de status */
+  deliverable_id: string | null
+  entregavel: string | null
   de: string | null
   para: string
   autor: string | null
