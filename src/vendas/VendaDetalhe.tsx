@@ -98,7 +98,6 @@ function DadosVenda({ v }: { v: Venda }) {
     ['Funcionários', v.qtd_funcionarios],
     ['Grau de risco', v.grau_risco],
     ['Vendedor(es)', v.vendedores.map((x) => x.nome || x.email).filter(Boolean).join(', ')],
-    ['Data prevista', dataBr(v.data_prevista)],
     ['WhatsApp', v.whatsapp],
     ['Agendor', v.agendor_id],
   ]
