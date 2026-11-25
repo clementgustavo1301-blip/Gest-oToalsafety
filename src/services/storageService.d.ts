@@ -52,3 +52,29 @@ export function addDeliverable(deliverable: {
 export function uploadDocument(file: File, folderPath: string, options?: { skipCompression?: boolean }): Promise<string | null>;
 export function getDocumentUrl(filePath: string): string;
 export function invalidateStorageCache(keys?: string[] | null): void;
+
+export interface ContratoSistema {
+  id: string;
+  companyId: string;
+  contractNumber: string;
+  description?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  status?: string | null;
+  value?: string | number | null;
+  filePath?: string | null;
+}
+export function addContract(contract: {
+  companyId: string;
+  contractNumber: string;
+  description?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  status?: string;
+  value?: string | null;
+  filePath?: string | null;
+}): Promise<ContratoSistema | null>;
+export function updateContract(
+  contractId: string,
+  updates: { status?: string; filePath?: string | null; startDate?: string | null; endDate?: string | null },
+): Promise<ContratoSistema | null>;

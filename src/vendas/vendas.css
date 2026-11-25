@@ -30,7 +30,20 @@
   background: var(--warning-light); color: var(--warning);
 }
 .vendas-status.st-em-andamento { background: var(--primary-light); color: var(--primary); }
-.vendas-status.st-concluido { background: var(--success-light); color: var(--success); }
+.vendas-status.st-cancelado { background: var(--border); color: var(--text-secondary); }
+.vendas-status-box { display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
+.vendas-status-box .vendas-status { align-self: flex-end; }
+/* aviso de renovação do contrato */
+.vendas-renov { font-size: 0.76rem; font-weight: 600; margin: 0.3rem 0; }
+.vendas-renov.rn-vigente { color: var(--success); }
+.vendas-renov.rn-renovar { color: var(--warning); }
+.vendas-renov.rn-vencido { color: var(--danger); }
+.vendas-renov.rn-sem-data { color: var(--text-secondary); font-weight: 500; }
+.vendas-importar { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.75rem; }
+.vendas-importar label { font-size: 0.8rem; font-weight: 600; }
+.vendas-importar .vendas-botoes { margin-bottom: 0; }
+.vendas-botoes { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.6rem; }
+.vendas-botoes .vendas-inp { flex: 1; min-width: 200px; }
 .vendas-status-grande { font-size: 0.85rem; padding: 0.3rem 0.8rem; }
 .vendas-dados { display: flex; flex-direction: column; gap: 0.6rem; }
 .vendas-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }

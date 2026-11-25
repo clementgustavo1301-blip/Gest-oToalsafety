@@ -1,7 +1,8 @@
 // Recebe do ClickUp o card de uma venda e grava em vendas_totalsafety (aba "Venda Totalsafety").
 // Só grava quando o card está "ganho" e o campo Contratação = TOTALSAFETY; o resto responde 200 "ignorado".
 // O webhook é criado no ClickUp pelo usuário e manda o CARD COMPLETO (mesmo formato do GET de tarefa);
-// aqui não se consulta o ClickUp.
+// aqui não se consulta o ClickUp. (Importar pelo link do card, na tela: api/clickup-importar.js, que usa o
+// mesmo gravarVenda.)
 //
 // Segurança — OPCIONAL (decisão do usuário, 2026-11-25: sem chave por enquanto). Sem variável configurada,
 // aceita qualquer chamada; configurando uma das duas na Vercel, passa a conferir:
@@ -118,6 +119,31 @@ export const cardDoCorpo = (corpo) => corpo?.payload ?? corpo?.task ?? corpo;
 
 const resposta = (status, corpo) => Response.json(corpo, { status, headers: { 'Cache-Control': 'no-store' } });
 
+/** Cliente Supabase com a service role (o webhook e a importação gravam por ele). */
+export function supabaseServico(env = process.env) {
+  const url = env.VITE_SUPABASE_URL;
+  const chave = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !chave) return null;
+  return createClient(url, chave, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+/**
+ * Grava a venda do card (upsert pelo id do card: chegando de novo, atualiza os dados do ClickUp e mantém
+ * status/empresa/contrato da tela) e liga à empresa do sistema pelo CNPJ, se ainda não tiver empresa.
+ * Devolve { id, nova } ou lança erro.
+ */
+export async function gravarVenda(sb, card) {
+  const venda = vendaDoCard(card);
+  const { data: antes } = await sb.from('vendas_totalsafety').select('id').eq('clickup_task_id', venda.clickup_task_id).maybeSingle();
+  const { data, error } = await sb.from('vendas_totalsafety').upsert(venda, { onConflict: 'clickup_task_id' }).select('id').single();
+  if (error) throw new Error(error.message);
+  if (venda.cnpj) {
+    const { data: empresa } = await sb.from('companies').select('id').eq('cnpj', venda.cnpj).maybeSingle();
+    if (empresa) await sb.from('vendas_totalsafety').update({ company_id: empresa.id }).eq('id', data.id).is('company_id', null);
+  }
+  return { id: data.id, nova: !antes };
+}
+
 export async function POST(request) {
   const bruto = await request.text();
   const negado = conferirOrigem(request, bruto);
@@ -133,29 +159,15 @@ export async function POST(request) {
     return resposta(400, { ok: false, erro: 'O corpo precisa ser o card completo do ClickUp (id e custom_fields)' });
   if (!ehVendaTotalsafety(card)) return resposta(200, { ok: true, ignorado: true, motivo: 'não é venda Totalsafety ganha' });
 
-  const url = process.env.VITE_SUPABASE_URL;
-  const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !chave) return resposta(500, { ok: false, erro: 'Supabase sem configuração no servidor' });
-  const sb = createClient(url, chave, { auth: { persistSession: false, autoRefreshToken: false } });
-
-  // upsert pelo id do card: chegando de novo, atualiza os dados do ClickUp e mantém status/empresa da tela
-  const venda = vendaDoCard(card);
-  const { data, error } = await sb
-    .from('vendas_totalsafety')
-    .upsert(venda, { onConflict: 'clickup_task_id' })
-    .select('id')
-    .single();
-  if (error) {
-    console.error('clickup-webhook:', error.message);
+  const sb = supabaseServico();
+  if (!sb) return resposta(500, { ok: false, erro: 'Supabase sem configuração no servidor' });
+  try {
+    const { id } = await gravarVenda(sb, card);
+    return resposta(200, { ok: true, venda_id: id });
+  } catch (e) {
+    console.error('clickup-webhook:', e.message);
     return resposta(500, { ok: false, erro: 'Falha ao gravar a venda' });
   }
-
-  // liga à empresa do sistema pelo CNPJ (só se ainda não tiver empresa)
-  if (venda.cnpj) {
-    const { data: empresa } = await sb.from('companies').select('id').eq('cnpj', venda.cnpj).maybeSingle();
-    if (empresa) await sb.from('vendas_totalsafety').update({ company_id: empresa.id }).eq('id', data.id).is('company_id', null);
-  }
-  return resposta(200, { ok: true, venda_id: data.id });
 }
 
 export function GET() {

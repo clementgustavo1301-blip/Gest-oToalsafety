@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowLeftRight, Building2, CheckCircle2, ClipboardCheck, ExternalLink, GraduationCap, MessageSquare, Paperclip } from 'lucide-react'
+import { ArrowLeft, ArrowLeftRight, Building2, CheckCircle2, ClipboardCheck, ExternalLink, FileText, GraduationCap, MessageSquare, Paperclip } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import AddContractModal, { type DadosContratoModal } from '../components/AddContractModal'
 import DeliverablesViewer from '../components/DeliverablesViewer'
 import TrainingCalendar from '../components/TrainingCalendar'
 
@@ -11,9 +12,11 @@ const IntegracaoPage = lazy(() => import('../integracao/IntegracaoPage'))
 import {
   anexar,
   anexos,
+  cadastrarContrato,
   cadastrarEmpresa,
   comentar,
   comentarios,
+  contratosDaEmpresa,
   empresaPorCnpj,
   empresas,
   entregaveisDaEmpresa,
@@ -21,14 +24,18 @@ import {
   ligarEntregaveis,
   grupos,
   historico,
+  iniciarVenda,
   lerVenda,
+  ligarContrato,
   ligarEmpresa,
-  recalcularStatusVenda,
+  mudarDatasContrato,
+  mudarStatus,
+  renovacao,
   urlArquivo,
   type NovaEmpresa,
 } from './api'
 import { Descricao } from './Descricao'
-import { dataHora, moeda, tamanho } from './formato'
+import { classeStatus, dataBr, dataHora, moeda, tamanho } from './formato'
 import { type Venda } from './tipos'
 
 const PASSOS = [
@@ -46,6 +53,20 @@ const erroMsg = (e: unknown) => (e instanceof Error ? e.message : 'Algo deu erra
 function useAutor() {
   const { user, userProfile } = useAuth() as { user?: { id: string; email?: string }; userProfile?: { name?: string } }
   return { userId: user?.id ?? '', autor: userProfile?.name || user?.email || 'Usuário' }
+}
+
+/** Primeira ação na tela tira a venda de "Aguardando iniciar" (vira "Em andamento"). */
+function useIniciar(v: Venda) {
+  const qc = useQueryClient()
+  const { autor, userId } = useAutor()
+  return async () => {
+    if (v.status !== 'Aguardando iniciar') return
+    if (await iniciarVenda(v.id, autor, userId)) {
+      qc.invalidateQueries({ queryKey: ['venda', v.id] })
+      qc.invalidateQueries({ queryKey: ['vendas'] })
+      qc.invalidateQueries({ queryKey: ['historico', v.id] })
+    }
+  }
 }
 
 export function VendaDetalhe({ id }: { id: string }) {
@@ -77,7 +98,7 @@ export function VendaDetalhe({ id }: { id: string }) {
             {[v.empresa_nome, v.cnpj, [v.cidade, v.uf].filter(Boolean).join('/')].filter(Boolean).join(' · ')} · recebida em {dataHora(v.recebido_em)}
           </p>
         </div>
-        <span className={`vendas-status vendas-status-grande st-${v.status === 'A fazer' ? 'a-fazer' : v.status === 'Em andamento' ? 'em-andamento' : 'concluido'}`}>{v.status}</span>
+        <StatusVenda v={v} />
       </header>
 
       <nav className="vendas-passos" aria-label="Passos da venda">
@@ -96,6 +117,43 @@ export function VendaDetalhe({ id }: { id: string }) {
 
       <DadosVenda v={v} />
     </>
+  )
+}
+
+/** Etiqueta do status, aviso de renovação e cancelar / reabrir. */
+function StatusVenda({ v }: { v: Venda }) {
+  const qc = useQueryClient()
+  const { autor, userId } = useAutor()
+  const r = renovacao(v.contrato?.end_date)
+  const mudar = useMutation({
+    mutationFn: async (para: 'Cancelado' | 'Em andamento') => {
+      if (para === 'Cancelado') {
+        const motivo = window.prompt('Cancelar esta venda? Escreva o motivo (vai para os comentários):')
+        if (motivo === null) return
+        await mudarStatus(v.id, v.status, 'Cancelado', autor, userId)
+        if (motivo.trim()) await comentar(v.id, `Venda cancelada: ${motivo.trim()}`, autor, userId)
+      } else {
+        if (!window.confirm('Reabrir esta venda (volta para Em andamento)?')) return
+        await mudarStatus(v.id, 'Cancelado', 'Em andamento', autor, userId)
+      }
+    },
+    onSuccess: () => ['venda', 'vendas', 'historico', 'comentarios'].forEach((c) => qc.invalidateQueries({ queryKey: [c] })),
+  })
+  return (
+    <div className="vendas-status-box">
+      <span className={`vendas-status vendas-status-grande ${classeStatus(v.status)}`}>{v.status}</span>
+      {v.status !== 'Cancelado' && v.company_id && <span className={`vendas-renov rn-${r.nivel}`}>{r.texto}</span>}
+      {v.status === 'Cancelado' ? (
+        <button className="btn btn-secondary" disabled={mudar.isPending} onClick={() => mudar.mutate('Em andamento')}>
+          Reabrir venda
+        </button>
+      ) : (
+        <button className="btn btn-secondary" disabled={mudar.isPending} onClick={() => mudar.mutate('Cancelado')}>
+          Cancelar venda
+        </button>
+      )}
+      {mudar.isError && <span className="vendas-erro">{erroMsg(mudar.error)}</span>}
+    </div>
   )
 }
 
@@ -142,7 +200,9 @@ function PassoEmpresa({ v }: { v: Venda }) {
   const mesmoCnpj = empresaPorCnpj(lista.data ?? [], v.cnpj)
   const regiaoPadrao: NovaEmpresa['regiao'] = (v.cidade ?? '').toLowerCase().startsWith('mossor') ? 'Mossoró' : 'Natal'
   const [form, setForm] = useState<NovaEmpresa>({ nome: v.empresa_nome || v.titulo, cnpj: v.cnpj ?? '', regiao: regiaoPadrao, telefone: v.whatsapp ?? '', novoGrupo: v.empresa_nome || '' })
-  const atualizar = () => {
+  const iniciar = useIniciar(v)
+  const atualizar = async () => {
+    await iniciar()
     qc.invalidateQueries({ queryKey: ['venda', v.id] })
     qc.invalidateQueries({ queryKey: ['vendas'] })
     qc.invalidateQueries({ queryKey: ['empresas'] })
@@ -159,11 +219,14 @@ function PassoEmpresa({ v }: { v: Venda }) {
   if (lista.isPending) return <p className="text-subtitle">Procurando a empresa no sistema…</p>
   if (ligada)
     return (
-      <section className="card">
-        <p>
-          ✓ Venda ligada à empresa <Link to={`/company/${ligada.id}`}>{ligada.name}</Link> ({ligada.cnpj}).
-        </p>
-      </section>
+      <>
+        <section className="card">
+          <p>
+            ✓ Venda ligada à empresa <Link to={`/company/${ligada.id}`}>{ligada.name}</Link> ({ligada.cnpj}).
+          </p>
+        </section>
+        <ContratoVenda v={v} />
+      </>
     )
   if (mesmoCnpj)
     return (
@@ -230,6 +293,145 @@ function PassoEmpresa({ v }: { v: Venda }) {
   )
 }
 
+/**
+ * Contrato da venda: tabela contracts do sistema (addContract / "Novo Contrato" — o mesmo formulário do sistema).
+ * A data de fim mostra quando renovar (aqui, na lista de vendas e no Dashboard em "Contratos Ativos").
+ */
+function ContratoVenda({ v }: { v: Venda }) {
+  const qc = useQueryClient()
+  const iniciar = useIniciar(v)
+  const c = v.contrato
+  const [modal, setModal] = useState(false)
+  const [editando, setEditando] = useState(false)
+  const [inicio, setInicio] = useState(c?.start_date ?? '')
+  const [fim, setFim] = useState(c?.end_date ?? '')
+  const [escolhido, setEscolhido] = useState('')
+  const existentes = useQuery({ queryKey: ['contratos', v.company_id], queryFn: () => contratosDaEmpresa(v.company_id!), enabled: !!v.company_id && !c })
+  const atualizar = async () => {
+    await iniciar()
+    ;['venda', 'vendas', 'contratos'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
+  }
+  const cadastrar = useMutation({
+    mutationFn: (d: DadosContratoModal) => cadastrarContrato(v.id, v.company_id!, d),
+    onSuccess: async () => {
+      setModal(false)
+      await atualizar()
+    },
+  })
+  const ligar = useMutation({ mutationFn: (id: string) => ligarContrato(v.id, id), onSuccess: atualizar })
+  const salvarDatas = useMutation({
+    mutationFn: () => mudarDatasContrato(c!.id, inicio || null, fim || null),
+    onSuccess: async () => {
+      setEditando(false)
+      await atualizar()
+    },
+  })
+  const r = renovacao(c?.end_date)
+  const erro = cadastrar.error ?? ligar.error ?? salvarDatas.error
+
+  return (
+    <section className="card">
+      <h3 className="vendas-sub">
+        <FileText size={15} /> Contrato
+      </h3>
+      {c ? (
+        <>
+          <div className="vendas-grade">
+            <div>
+              <span className="text-subtitle">Número</span>
+              <b>{c.contract_number}</b>
+            </div>
+            <div>
+              <span className="text-subtitle">Início</span>
+              <b>{dataBr(c.start_date) || '—'}</b>
+            </div>
+            <div>
+              <span className="text-subtitle">Fim</span>
+              <b>{dataBr(c.end_date) || '—'}</b>
+            </div>
+            {c.value && (
+              <div>
+                <span className="text-subtitle">Valor</span>
+                <b>{moeda(Number(c.value))}</b>
+              </div>
+            )}
+            {c.file_path && (
+              <div>
+                <span className="text-subtitle">Arquivo</span>
+                <a href={urlArquivo(c.file_path)} target="_blank" rel="noreferrer">
+                  abrir contrato <ExternalLink size={12} />
+                </a>
+              </div>
+            )}
+          </div>
+          <p className={`vendas-renov rn-${r.nivel}`}>{r.texto}</p>
+          {editando ? (
+            <div className="vendas-form">
+              <label>
+                Início
+                <input type="date" className="vendas-inp" value={inicio} onChange={(e) => setInicio(e.target.value)} />
+              </label>
+              <label>
+                Fim do contrato
+                <input type="date" className="vendas-inp" value={fim} onChange={(e) => setFim(e.target.value)} />
+              </label>
+              <div className="vendas-botoes">
+                <button className="btn btn-primary" disabled={salvarDatas.isPending} onClick={() => salvarDatas.mutate()}>
+                  Salvar datas
+                </button>
+                <button className="btn btn-secondary" onClick={() => setEditando(false)}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button className="btn btn-secondary" onClick={() => setEditando(true)}>
+              Alterar datas (renovação)
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="text-subtitle">Cadastre o contrato da venda. A data de fim mostra quando renovar.</p>
+          {!!existentes.data?.length && (
+            <div className="vendas-botoes">
+              <select className="vendas-inp" value={escolhido} onChange={(e) => setEscolhido(e.target.value)}>
+                <option value="">Contrato que a empresa já tem…</option>
+                {existentes.data.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.contract_number}
+                    {x.end_date ? ` · até ${dataBr(x.end_date)}` : ''}
+                  </option>
+                ))}
+              </select>
+              <button className="btn btn-secondary" disabled={!escolhido || ligar.isPending} onClick={() => ligar.mutate(escolhido)}>
+                Ligar à venda
+              </button>
+            </div>
+          )}
+          <button className="btn btn-primary" onClick={() => setModal(true)}>
+            Cadastrar contrato
+          </button>
+        </>
+      )}
+      {erro && <p className="vendas-erro">{erroMsg(erro)}</p>}
+      {modal && (
+        <AddContractModal
+          onClose={() => setModal(false)}
+          initial={{ description: v.titulo, value: v.valor != null ? v.valor.toFixed(2).replace('.', ',') : '' }}
+          onSave={async (d) => {
+            try {
+              await cadastrar.mutateAsync(d)
+            } catch {
+              // erro aparece no cartão do contrato
+            }
+          }}
+        />
+      )}
+    </section>
+  )
+}
+
 // ---------------------------------------------------------------- 2. entregáveis
 // Usa o painel de Entregáveis do sistema (DeliverablesViewer): cartões, "Registrar Entregável" (mesmo formulário),
 // Tornar Pendente, editar, anexar PDF. Mostra só os da venda; o que for cadastrado ali é ligado à venda.
@@ -238,7 +440,9 @@ function PassoEntregaveis({ v }: { v: Venda }) {
   const daEmpresa = useQuery({ queryKey: ['entregaveis', v.company_id], queryFn: () => entregaveisDaEmpresa(v.company_id!), enabled: !!v.company_id })
   const daVenda = useQuery({ queryKey: ['venda-entregaveis', v.id], queryFn: () => entregaveisDaVenda(v.id) })
   const [marcados, setMarcados] = useState<string[]>([])
+  const iniciar = useIniciar(v)
   const atualizar = () => {
+    void iniciar()
     qc.invalidateQueries({ queryKey: ['entregaveis', v.company_id] })
     qc.invalidateQueries({ queryKey: ['venda-entregaveis', v.id] })
   }
@@ -301,11 +505,12 @@ function PassoEntregaveis({ v }: { v: Venda }) {
 // ---------------------------------------------------------------- 3. Palestra/Treinamento
 // Calendário de treinamentos da empresa (o mesmo da aba Calendário da empresa), com o "Novo Agendamento na Agenda".
 function PassoTreinamento({ v }: { v: Venda }) {
+  const iniciar = useIniciar(v)
   if (!v.company_id) return <section className="card">Cadastre ou ligue a empresa no passo 1 antes de agendar.</section>
   return (
     <section className="card">
       <p className="text-subtitle">Palestras e treinamentos da empresa. Clique num dia para agendar (mesma tela da Agenda do sistema).</p>
-      <TrainingCalendar companyId={v.company_id} />
+      <TrainingCalendar companyId={v.company_id} onUpdate={() => void iniciar()} />
     </section>
   )
 }
@@ -334,19 +539,27 @@ function Acompanhamento({ v }: { v: Venda }) {
   const recarregar = (...chaves: string[]) => chaves.forEach((c) => qc.invalidateQueries({ queryKey: [c] }))
 
   const gerados = (daEmpresa.data ?? []).filter((d) => (daVenda.data ?? []).includes(d.id))
-  // o status de cada entregável muda nos cartões do sistema; a venda acompanha (todos a fazer / algum andando / todos concluídos)
+  const iniciar = useIniciar(v)
+  // o status de cada entregável muda nos botões dos cartões do sistema
   const aoMudar = async () => {
-    await recalcularStatusVenda(v)
-    recarregar('venda', 'vendas', 'entregaveis')
+    await iniciar()
+    recarregar('entregaveis')
   }
   const enviarComentario = useMutation({
     mutationFn: () => comentar(v.id, texto, autor, userId),
     onSuccess: () => {
       setTexto('')
       recarregar('comentarios')
+      void iniciar()
     },
   })
-  const enviarAnexo = useMutation({ mutationFn: (f: File) => anexar(v.id, f, autor, userId), onSuccess: () => recarregar('anexos') })
+  const enviarAnexo = useMutation({
+    mutationFn: (f: File) => anexar(v.id, f, autor, userId),
+    onSuccess: () => {
+      recarregar('anexos')
+      void iniciar()
+    },
+  })
 
   return (
     <div className="vendas-acomp">

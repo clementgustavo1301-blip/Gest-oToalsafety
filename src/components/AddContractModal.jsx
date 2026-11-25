@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { X, ClipboardList } from 'lucide-react';
 
-const AddContractModal = ({ onClose, onSave }) => {
-  const [contractNumber, setContractNumber] = useState('');
-  const [description, setDescription] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [value, setValue] = useState('');
+// initial (opcional): valores iniciais dos campos (ex.: dados da venda na aba Venda Totalsafety)
+const AddContractModal = ({ onClose, onSave, initial = {} }) => {
+  const [contractNumber, setContractNumber] = useState(initial.contractNumber || '');
+  const [description, setDescription] = useState(initial.description || '');
+  const [startDate, setStartDate] = useState(initial.startDate || '');
+  const [endDate, setEndDate] = useState(initial.endDate || '');
+  const [value, setValue] = useState(initial.value || '');
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
 

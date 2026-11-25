@@ -4,14 +4,30 @@
 
 Aba **Venda Totalsafety** (`/vendas-totalsafety`, menu para SST, Diretoria/Admin e IPA). Recebe do ClickUp as vendas **ganhas** com **Contratação = TOTALSAFETY** (lista "🤝 Negócios") e organiza o início do cliente:
 
-1. **Empresa** — acha a empresa pelo CNPJ; se não existir, cadastra (com grupo novo ou existente) pelas funções do sistema.
+1. **Empresa e contrato** — acha a empresa pelo CNPJ; se não existir, cadastra (com grupo novo ou existente) pelas funções do sistema. Com a empresa ligada, o **contrato** da venda: o formulário "Novo Contrato" do sistema (`AddContractModal` + `addContract`, tabela `contracts`), já com descrição e valor da venda, ou um contrato que a empresa já tem. "Alterar datas (renovação)" corrige início/fim (`updateContract`).
 2. **Entregáveis** — o **painel de Entregáveis do sistema** (`DeliverablesViewer`) só com os da venda: "Registrar Entregável" (o mesmo formulário), "Cadastrar em Lote", cartões, Tornar Pendente/Marcar Entregue, editar, anexar PDF. O que for cadastrado ali fica ligado à venda; dá também para ligar entregáveis que a empresa já tem (sem alterá-los).
 3. **Palestra/Treinamento** — o **calendário de treinamentos da empresa** (`TrainingCalendar`, o da aba Calendário) com o "Novo Agendamento na Agenda".
 4. **Integração SGG** — a própria aba Integração, aberta dentro da venda.
-5. **Acompanhamento ("mini ClickUp")** — os cartões de entregável do próprio sistema (DeliverablesViewer, só os da venda); o status é mudado pelos botões dos cartões (Marcar Entregue, Editar etc.), sem botões novos. A cada mudança o status da venda é recalculado pelos entregáveis ligados: pendente/agendado/adiado = A fazer; em_elaboracao = Em andamento; entregue/nao_se_aplica/cancelado = Concluído (todos a fazer → A fazer; todos concluídos → Concluído; senão Em andamento). Na venda: descrição do card (formatada), comentários, anexos (os do card + enviados) e histórico.
+5. **Acompanhamento ("mini ClickUp")** — os cartões de entregável do próprio sistema (DeliverablesViewer, só os da venda; o status de cada um muda pelos botões dos cartões), descrição do card (formatada), comentários, anexos (os do card + enviados) e histórico.
+
+## Status da venda (é um contrato — não tem "Concluído")
+- **Aguardando iniciar** — como chega do ClickUp, sem nenhuma ação na tela.
+- **Em andamento** — automático na primeira ação: ligar/cadastrar empresa, contrato, entregável (cadastrar, ligar ou mudar nos cartões), agendamento, comentário ou anexo.
+- **Cancelado** — só pelo botão **Cancelar venda** (pede o motivo, que vai para os comentários). **Reabrir venda** volta para Em andamento.
+- Cada mudança fica no histórico (quem e quando).
+
+## Renovação
+A data de **fim do contrato** avisa a renovação — no topo da venda e no cartão da lista: "Contrato até dd/mm/aaaa"; **"Renovar: vence em N dias"** quando faltam até **60 dias** (`DIAS_AVISO_RENOVACAO` em `src/vendas/api.ts`); "Contrato vencido em …" depois do fim; "Fim do contrato não informado" sem contrato. Na lista, o filtro **A renovar** junta as vencidas e as que vencem em até 60 dias (canceladas ficam de fora). Como o contrato é o da tabela `contracts`, ele também conta em "Contratos Ativos" do Dashboard.
 
 ## Regra de construção
-**Não inventar o que já existe no sistema** (decisão do usuário, 2026-11-25): a aba reaproveita as telas e funções do sistema — painel de Entregáveis (`DeliverablesViewer`, com "Registrar Entregável", cartões, Tornar Pendente, editar, anexar PDF), funções de `services/storageService.js`, a aba Integração e o agendamento de treinamentos. Só é criado o que não existe (ex.: tabelas da venda, webhook, status por entregável na venda). Quando um componente do sistema precisa de algo a mais, entra como **prop opcional** (ex.: `onlyIds`/`onAdded` no `DeliverablesViewer`), sem mudar o comportamento de sempre.
+**Não inventar o que já existe no sistema** (decisão do usuário, 2026-11-25): a aba reaproveita as telas e funções do sistema — painel de Entregáveis (`DeliverablesViewer`, com "Registrar Entregável", cartões, Tornar Pendente, editar, anexar PDF), contratos (`contracts`, `AddContractModal`, `addContract`/`updateContract`), funções de `services/storageService.js`, a aba Integração e o agendamento de treinamentos. Só é criado o que não existe (ex.: tabelas da venda, webhook, importação). Quando um componente/função do sistema precisa de algo a mais, entra como **opcional** (ex.: `onlyIds`/`onAdded` no `DeliverablesViewer`, `initial` no `AddContractModal`, datas no `updateContract`), sem mudar o comportamento de sempre.
+
+## Importar pelo link do card
+Na lista, **Importar do ClickUp**: cola o link do card (ex.: `https://app.clickup.com/t/36989887/17trt6jg3tb`, também aceita `/t/<id>` ou só o id) e a venda abre. `POST /api/clickup-importar` (`api/clickup-importar.js`):
+- Exige login com o mesmo acesso da Integração SGG (SST, Diretoria, Admin ou IPA).
+- Lê o card na API do ClickUp — **só GET**, nada é alterado no ClickUp.
+- Mesmas regras do webhook (mesmo `gravarVenda`): só card **ganho** com **Contratação = TOTALSAFETY** (senão explica o motivo); importar de novo atualiza os dados do ClickUp sem duplicar e sem mexer em status/empresa/contrato.
+- **Variável**: `CLICKUP_API_TOKEN` = token pessoal da API do ClickUp (`pk_...`, em ClickUp → Configurações → Apps → API Token), de alguém com acesso à lista Negócios. Criada pelo usuário na Vercel (e no `.env.local` para testar local).
 
 ## Como a venda chega (webhook)
 `POST /api/clickup-webhook` (`api/clickup-webhook.js`), com o **card completo** no corpo — o mesmo formato do GET de tarefa do ClickUp (solto ou embrulhado em `{ "payload": {...} }`). Não consulta o ClickUp.
@@ -24,8 +40,8 @@ Aba **Venda Totalsafety** (`/vendas-totalsafety`, menu para SST, Diretoria/Admin
 
 ## Banco
 Script **`supabase/venda_totalsafety.sql`** (só cria objetos novos; pode rodar de novo):
-`vendas_totalsafety`, `venda_totalsafety_comentarios`, `venda_totalsafety_anexos`, `venda_totalsafety_historico`, `venda_totalsafety_entregaveis`, a função `pode_ver_vendas_totalsafety()` e o gatilho que grava as datas de "Em andamento"/"Concluído".
-RLS ligado em todas; acesso só para usuários com vínculo aprovado em SST, Diretoria, Admin ou IPA; nenhum acesso anônimo. A venda só nasce pelo webhook (service role).
+`vendas_totalsafety` (com `contract_id` → `contracts`), `venda_totalsafety_comentarios`, `venda_totalsafety_anexos`, `venda_totalsafety_historico`, `venda_totalsafety_entregaveis`, a função `pode_ver_vendas_totalsafety()` e o gatilho que grava as datas de "Em andamento"/"Cancelado". Nenhuma tabela existente é alterada (`contract_id` só aponta para `contracts`). O script também atualiza um banco que tinha a versão anterior (status A fazer/Concluído).
+RLS ligado em todas; acesso só para usuários com vínculo aprovado em SST, Diretoria, Admin ou IPA; nenhum acesso anônimo. A venda só nasce pelo webhook ou pela importação (service role, no servidor).
 Anexos vão para o bucket `documents`, pasta `vendas-totalsafety/<id da venda>/`, pelas regras de upload que o sistema já usa.
 
 > **Antes de publicar**: rodar `supabase/venda_totalsafety.sql` no SQL Editor do Supabase de produção. Sem as tabelas, a aba mostra erro ao carregar e o webhook responde 500.
@@ -36,7 +52,7 @@ Banco local no Docker com uma cópia do backup — feito em 2026-11-25 em `C:\Ge
 2. Restaurar o backup no container `supabase_db_Gest-local` com `psql --single-transaction`: `roles.sql`, `schema.sql`, `SET session_replication_role = replica`, `data.sql`. Do schema `auth` só `users` e `identities`; do `storage` só `buckets` e `objects` (as outras tabelas internas mudam de versão). Depois as regras do Storage (trecho "6. Storage" de `supabase/company_chat.sql`) e `supabase/venda_totalsafety.sql`.
 3. `.env.local` (ignorado pelo git) apontando para o local: `VITE_SUPABASE_URL=http://127.0.0.1:54321`, `VITE_SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` do `supabase status -o env`.
 4. `npm run dev`. Login: os usuários do backup entram com a senha de sempre; há também um usuário de teste local (credenciais em `C:\Gest-local\credenciais-teste.txt`).
-5. As funções de `api/` não rodam no `npm run dev`; para o webhook use `vercel dev` ou chame `POST` do módulo em um script Node.
+5. As funções de `api/` não rodam no `npm run dev`. Para testar a importação (e a Integração SGG) local: `npx vite --config vite.local.config.mjs --port 5190` — arquivo só da máquina (fora do git por `.git/info/exclude`) que usa o `vite.config.ts` do projeto e serve `/api/*` no próprio Vite, relendo o `.env.local` a cada chamada.
 
 ## Código
 `src/vendas/` (por feature): `VendasPage.tsx` (lista + rotas), `VendaDetalhe.tsx` (passos e acompanhamento), `api.ts` (Supabase + funções do sistema), `tipos.ts`, `formato.ts`, `vendas.css` (preso em `.vendas`, cores do tema).

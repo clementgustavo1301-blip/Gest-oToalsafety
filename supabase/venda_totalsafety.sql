@@ -52,15 +52,32 @@ create table if not exists public.vendas_totalsafety (
   dados_clickup jsonb,
   -- empresa do sistema ligada à venda (achada pelo CNPJ ou cadastrada na tela)
   company_id uuid references public.companies (id) on delete set null,
-  -- resumo calculado pela tela a partir dos entregáveis (todos a fazer / algum andando / todos concluídos)
-  status text not null default 'A fazer' check (status in ('A fazer', 'Em andamento', 'Concluído')),
+  -- contrato da venda (tabela contracts do sistema: início, fim, valor, arquivo) — a data de fim avisa a renovação
+  contract_id uuid references public.contracts (id) on delete set null,
+  -- chega "Aguardando iniciar"; vira "Em andamento" na primeira ação na tela; "Cancelado" só pelo botão
+  status text not null default 'Aguardando iniciar' check (status in ('Aguardando iniciar', 'Em andamento', 'Cancelado')),
   em_andamento_em timestamptz,
-  concluido_em timestamptz,
+  cancelado_em timestamptz,
   recebido_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
 create index if not exists vendas_totalsafety_cnpj_idx on public.vendas_totalsafety (cnpj);
 create index if not exists vendas_totalsafety_company_idx on public.vendas_totalsafety (company_id);
+
+-- banco que já tinha a versão anterior da tabela (status A fazer / Em andamento / Concluído)
+alter table public.vendas_totalsafety
+  add column if not exists contract_id uuid references public.contracts (id) on delete set null,
+  add column if not exists cancelado_em timestamptz,
+  drop column if exists concluido_em,
+  drop constraint if exists vendas_totalsafety_status_check;
+-- o gatilho de datas é recriado mais abaixo (o antigo usava concluido_em)
+drop trigger if exists vendas_totalsafety_datas on public.vendas_totalsafety;
+update public.vendas_totalsafety set status = case when status = 'A fazer' then 'Aguardando iniciar' else 'Em andamento' end
+  where status not in ('Aguardando iniciar', 'Em andamento', 'Cancelado');
+alter table public.vendas_totalsafety
+  alter column status set default 'Aguardando iniciar',
+  add constraint vendas_totalsafety_status_check check (status in ('Aguardando iniciar', 'Em andamento', 'Cancelado'));
+create index if not exists vendas_totalsafety_contract_idx on public.vendas_totalsafety (contract_id);
 
 -- ---------------------------------------------------------------- comentários
 create table if not exists public.venda_totalsafety_comentarios (
@@ -87,7 +104,7 @@ create table if not exists public.venda_totalsafety_anexos (
 );
 create index if not exists venda_ts_anexos_venda_idx on public.venda_totalsafety_anexos (venda_id);
 
--- ---------------------------------------------------------------- histórico de status dos entregáveis da venda (datas de cada mudança)
+-- ---------------------------------------------------------------- histórico de status da venda (iniciada, cancelada, reaberta)
 create table if not exists public.venda_totalsafety_historico (
   id uuid primary key default gen_random_uuid(),
   venda_id uuid not null references public.vendas_totalsafety (id) on delete cascade,
@@ -98,7 +115,7 @@ create table if not exists public.venda_totalsafety_historico (
   created_at timestamptz not null default now()
 );
 create index if not exists venda_ts_historico_venda_idx on public.venda_totalsafety_historico (venda_id);
--- o status é de cada entregável: o histórico guarda qual entregável mudou (de/para = A fazer / Em andamento / Concluído)
+-- colunas de uma versão anterior (status por entregável); ficam vazias quando a mudança é da venda
 alter table public.venda_totalsafety_historico
   add column if not exists deliverable_id uuid references public.deliverables (id) on delete set null,
   add column if not exists entregavel text;
@@ -121,8 +138,8 @@ begin
   new.atualizado_em := now();
   if new.status is distinct from old.status then
     if new.status = 'Em andamento' and new.em_andamento_em is null then new.em_andamento_em := now(); end if;
-    if new.status = 'Concluído' then new.concluido_em := now(); end if;
-    if new.status <> 'Concluído' then new.concluido_em := null; end if;
+    if new.status = 'Cancelado' then new.cancelado_em := now(); end if;
+    if new.status <> 'Cancelado' then new.cancelado_em := null; end if;
   end if;
   return new;
 end;
@@ -146,7 +163,7 @@ revoke all on public.vendas_totalsafety, public.venda_totalsafety_comentarios, p
 drop policy if exists "Vendas: equipe lê" on public.vendas_totalsafety;
 create policy "Vendas: equipe lê" on public.vendas_totalsafety
   for select to authenticated using (public.pode_ver_vendas_totalsafety());
--- a equipe atualiza status/empresa; a venda nasce só pelo webhook (service role)
+-- a equipe atualiza status/empresa/contrato; a venda nasce só pelo webhook (service role)
 drop policy if exists "Vendas: equipe atualiza" on public.vendas_totalsafety;
 create policy "Vendas: equipe atualiza" on public.vendas_totalsafety
   for update to authenticated using (public.pode_ver_vendas_totalsafety()) with check (public.pode_ver_vendas_totalsafety());

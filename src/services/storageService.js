@@ -1126,6 +1126,8 @@ export async function updateContract(contractId, updates) {
   const snakeUpdates = {};
   if (updates.status !== undefined) snakeUpdates.status = updates.status;
   if (updates.filePath !== undefined) snakeUpdates.file_path = updates.filePath;
+  if (updates.startDate !== undefined) snakeUpdates.start_date = updates.startDate;
+  if (updates.endDate !== undefined) snakeUpdates.end_date = updates.endDate;
 
   const { data, error } = await supabase.from('contracts').update(snakeUpdates).eq('id', contractId).select().single();
   if (error) { logSafeError('updateContract', error); return null; }

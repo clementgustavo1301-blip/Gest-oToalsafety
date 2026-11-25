@@ -6,56 +6,137 @@
 import { supabase } from '../lib/supabase'
 import {
   addCompany,
+  addContract,
   addDeliverable,
   addGroup,
   getCompanies,
   getDocumentUrl,
   getGroups,
+  invalidateStorageCache,
+  updateContract,
   uploadDocument,
 } from '../services/storageService'
-import type { Anexo, Comentario, Empresa, Entregavel, Grupo, Historico, StatusVenda, Venda } from './tipos'
+import type { DadosContratoModal } from '../components/AddContractModal'
+import { dataBr } from './formato'
+import type { Anexo, Comentario, Contrato, Empresa, Entregavel, Grupo, Historico, StatusVenda, Venda } from './tipos'
 
 const falha = (e: { message?: string } | null, padrao: string) => {
   if (e) throw new Error(padrao)
 }
 
+// venda + o contrato ligado (para o fim do contrato / renovação)
+const COLUNAS_VENDA = '*, contrato:contracts(id, contract_number, description, start_date, end_date, status, value, file_path)'
+
 export async function listarVendas(): Promise<Venda[]> {
-  const { data, error } = await supabase.from('vendas_totalsafety').select('*').order('recebido_em', { ascending: false })
+  const { data, error } = await supabase.from('vendas_totalsafety').select(COLUNAS_VENDA).order('recebido_em', { ascending: false })
   falha(error, 'Não foi possível carregar as vendas.')
   return (data ?? []) as Venda[]
 }
 
+/** Importa a venda pelo link do card do ClickUp (api/clickup-importar.js). Devolve o id da venda. */
+export async function importarDoClickup(link: string): Promise<{ id: string; nova: boolean }> {
+  const { data } = await supabase.auth.getSession()
+  const r = await fetch('/api/clickup-importar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token ?? ''}` },
+    body: JSON.stringify({ link }),
+  })
+  const corpo = (await r.json().catch(() => null)) as { ok?: boolean; erro?: string; venda_id?: string; nova?: boolean } | null
+  if (!r.ok || !corpo?.ok || !corpo.venda_id) throw new Error(corpo?.erro || `Não foi possível importar (erro ${r.status}).`)
+  return { id: corpo.venda_id, nova: !!corpo.nova }
+}
+
 export async function lerVenda(id: string): Promise<Venda | null> {
-  const { data, error } = await supabase.from('vendas_totalsafety').select('*').eq('id', id).maybeSingle()
+  const { data, error } = await supabase.from('vendas_totalsafety').select(COLUNAS_VENDA).eq('id', id).maybeSingle()
   falha(error, 'Não foi possível carregar a venda.')
   return data as Venda | null
 }
 
-// ---------------------------------------------------------------- status (é de cada entregável)
-/** Status do sistema → um dos 3 da tela (os demais contam como "a fazer" ou "concluído"). */
-export function statusDaTela(statusSistema: string): StatusVenda {
-  if (statusSistema === 'em_elaboracao') return 'Em andamento'
-  if (['entregue', 'nao_se_aplica', 'cancelado'].includes(statusSistema)) return 'Concluído'
-  return 'A fazer' // pendente, agendado, adiado
+// ---------------------------------------------------------------- status da venda (contrato)
+/**
+ * Muda o status só se ainda estiver em `de` (evita duas mudanças iguais ao mesmo tempo) e registra no histórico.
+ * Devolve true se mudou.
+ */
+export async function mudarStatus(vendaId: string, de: StatusVenda, para: StatusVenda, autor: string, userId: string): Promise<boolean> {
+  const { data, error } = await supabase.from('vendas_totalsafety').update({ status: para }).eq('id', vendaId).eq('status', de).select('id')
+  falha(error, 'Não foi possível mudar o status da venda.')
+  if (!data?.length) return false
+  await supabase.from('venda_totalsafety_historico').insert({ venda_id: vendaId, de, para, autor, user_id: userId })
+  return true
 }
 
-/** Status da venda a partir dos entregáveis dela. */
-export function statusDaVenda(entregaveis: { status: string }[]): StatusVenda {
-  if (!entregaveis.length) return 'A fazer'
-  const s = entregaveis.map((e) => statusDaTela(e.status))
-  if (s.every((x) => x === 'Concluído')) return 'Concluído'
-  if (s.every((x) => x === 'A fazer')) return 'A fazer'
-  return 'Em andamento'
+/** Primeira ação na tela (empresa, entregável, contrato, agenda, comentário, anexo): Aguardando iniciar → Em andamento. */
+export const iniciarVenda = (vendaId: string, autor: string, userId: string) =>
+  mudarStatus(vendaId, 'Aguardando iniciar', 'Em andamento', autor, userId)
+
+// ---------------------------------------------------------------- contrato e renovação
+/** Faltando até tantos dias para o fim do contrato, a venda aparece em "A renovar". */
+export const DIAS_AVISO_RENOVACAO = 60
+
+export interface Renovacao {
+  nivel: 'sem-data' | 'vigente' | 'renovar' | 'vencido'
+  texto: string
+  dias: number | null
 }
 
-/** Recalcula o status da venda pelos entregáveis ligados a ela (mudados nos cartões do sistema). */
-export async function recalcularStatusVenda(venda: Venda) {
-  const ids = await entregaveisDaVenda(venda.id)
-  if (!ids.length) return
-  const { data, error } = await supabase.from('deliverables').select('status').in('id', ids)
-  falha(error, 'Não foi possível conferir os entregáveis da venda.')
-  const novo = statusDaVenda((data ?? []) as { status: string }[])
-  if (novo !== venda.status) await supabase.from('vendas_totalsafety').update({ status: novo }).eq('id', venda.id)
+const diaUtc = (s: string) => {
+  const [a, m, d] = s.slice(0, 10).split('-').map(Number)
+  return Date.UTC(a, m - 1, d)
+}
+
+/** Situação do contrato pela data de fim. */
+export function renovacao(fim: string | null | undefined, hoje: Date = new Date()): Renovacao {
+  if (!fim) return { nivel: 'sem-data', texto: 'Fim do contrato não informado', dias: null }
+  const dias = Math.round((diaUtc(fim) - Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate())) / 86_400_000)
+  const data = dataBr(fim)
+  if (dias < 0) return { nivel: 'vencido', texto: `Contrato vencido em ${data} — renovar`, dias }
+  if (dias === 0) return { nivel: 'renovar', texto: `Contrato vence hoje (${data}) — renovar`, dias }
+  if (dias <= DIAS_AVISO_RENOVACAO) return { nivel: 'renovar', texto: `Renovar: vence em ${dias} dia${dias === 1 ? '' : 's'} (${data})`, dias }
+  return { nivel: 'vigente', texto: `Contrato até ${data}`, dias }
+}
+
+/** Precisa renovar (até DIAS_AVISO_RENOVACAO dias ou vencido)? Venda cancelada não entra. */
+export const aRenovar = (v: Venda) => v.status !== 'Cancelado' && ['renovar', 'vencido'].includes(renovacao(v.contrato?.end_date).nivel)
+
+/** Contratos da empresa (tabela contracts do sistema), lidos direto do banco. */
+export async function contratosDaEmpresa(companyId: string): Promise<Contrato[]> {
+  const { data, error } = await supabase
+    .from('contracts')
+    .select('id, contract_number, description, start_date, end_date, status, value, file_path')
+    .eq('company_id', companyId)
+    .order('end_date', { ascending: false, nullsFirst: false })
+  falha(error, 'Não foi possível carregar os contratos da empresa.')
+  return (data ?? []) as Contrato[]
+}
+
+export async function ligarContrato(vendaId: string, contractId: string) {
+  const { error } = await supabase.from('vendas_totalsafety').update({ contract_id: contractId }).eq('id', vendaId)
+  falha(error, 'Não foi possível ligar o contrato à venda.')
+}
+
+/** Cadastra o contrato com a função do sistema (addContract) e liga à venda. */
+export async function cadastrarContrato(vendaId: string, companyId: string, d: DadosContratoModal) {
+  const filePath = d.file ? await uploadDocument(d.file, `contracts/${companyId}`) : null
+  if (d.file && !filePath) throw new Error('Não foi possível enviar o arquivo do contrato.')
+  const c = await addContract({
+    companyId,
+    contractNumber: d.contractNumber,
+    description: d.description,
+    startDate: d.startDate,
+    endDate: d.endDate,
+    status: d.status,
+    value: d.value,
+    filePath,
+  })
+  if (!c) throw new Error('Não foi possível cadastrar o contrato.')
+  await ligarContrato(vendaId, c.id)
+}
+
+/** Corrige início/fim do contrato (ex.: renovado) pela função do sistema. */
+export async function mudarDatasContrato(contractId: string, startDate: string | null, endDate: string | null) {
+  const c = await updateContract(contractId, { startDate, endDate })
+  if (!c) throw new Error('Não foi possível salvar as datas do contrato.')
+  invalidateStorageCache(['contracts'])
 }
 
 export async function ligarEmpresa(vendaId: string, companyId: string) {
