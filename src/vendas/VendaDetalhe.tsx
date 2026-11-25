@@ -77,8 +77,6 @@ export function VendaDetalhe({ id }: { id: string }) {
         <span className={`vendas-status vendas-status-grande st-${v.status === 'A fazer' ? 'a-fazer' : v.status === 'Em andamento' ? 'em-andamento' : 'concluido'}`}>{v.status}</span>
       </header>
 
-      <DadosVenda v={v} />
-
       <nav className="vendas-passos" aria-label="Passos da venda">
         {PASSOS.map((p) => (
           <button key={p.id} className={passo === p.id ? 'ativa' : ''} aria-current={passo === p.id ? 'step' : undefined} onClick={() => setPasso(p.id)}>
@@ -91,6 +89,8 @@ export function VendaDetalhe({ id }: { id: string }) {
       {passo === 'entregaveis' && <PassoEntregaveis v={v} onPronto={() => setPasso('sgg')} />}
       {passo === 'sgg' && <PassoSgg v={v} onPronto={() => setPasso('acompanhamento')} />}
       {passo === 'acompanhamento' && <Acompanhamento v={v} />}
+
+      <DadosVenda v={v} />
     </>
   )
 }
