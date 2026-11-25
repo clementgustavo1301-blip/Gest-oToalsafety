@@ -196,6 +196,15 @@ export async function gerarEntregaveis(
   return { criados, ligados: ids.length - criados, falhas }
 }
 
+/** Liga entregáveis (já existentes ou recém-cadastrados) à venda, sem alterar nada neles. */
+export async function ligarEntregaveis(vendaId: string, ids: string[]) {
+  if (!ids.length) return
+  const { error } = await supabase
+    .from('venda_totalsafety_entregaveis')
+    .upsert(ids.map((deliverable_id) => ({ venda_id: vendaId, deliverable_id })), { onConflict: 'venda_id,deliverable_id' })
+  falha(error, 'Não foi possível ligar os entregáveis à venda.')
+}
+
 // ---------------------------------------------------------------- mini ClickUp: comentários, anexos, histórico
 export async function comentarios(vendaId: string): Promise<Comentario[]> {
   const { data, error } = await supabase.from('venda_totalsafety_comentarios').select('*').eq('venda_id', vendaId).order('created_at')

@@ -9,6 +9,9 @@ Aba **Venda Totalsafety** (`/vendas-totalsafety`, menu para SST, Diretoria/Admin
 3. **Integração SGG** — atalho para a aba Integração.
 4. **Acompanhamento ("mini ClickUp")** — cada **entregável** da venda com 3 status (**A fazer / Em andamento / Concluído**), que são o **status real do entregável no sistema** (pendente / em_elaboracao / entregue — "Concluído" grava a data de entrega se estiver vazia), e as datas do documento (emissão, entrega, validade, desde quando está no status). O status da venda é calculado: todos a fazer → A fazer; algum andando → Em andamento; todos concluídos → Concluído. Na venda: a **descrição do card** (formatada), **comentários**, **anexos** (os do card + arquivos enviados) e o histórico de mudanças. A mudança de status só altera `status` e `delivered_date` (não usa o `updateDeliverable` do sistema, que zera a validade de laudos).
 
+## Regra de construção
+**Não inventar o que já existe no sistema** (decisão do usuário, 2026-11-25): a aba reaproveita as telas e funções do sistema — painel de Entregáveis (`DeliverablesViewer`, com "Registrar Entregável", cartões, Tornar Pendente, editar, anexar PDF), funções de `services/storageService.js`, a aba Integração e o agendamento de treinamentos. Só é criado o que não existe (ex.: tabelas da venda, webhook, status por entregável na venda). Quando um componente do sistema precisa de algo a mais, entra como **prop opcional** (ex.: `onlyIds`/`onAdded` no `DeliverablesViewer`), sem mudar o comportamento de sempre.
+
 ## Como a venda chega (webhook)
 `POST /api/clickup-webhook` (`api/clickup-webhook.js`), com o **card completo** no corpo — o mesmo formato do GET de tarefa do ClickUp (solto ou embrulhado em `{ "payload": {...} }`). Não consulta o ClickUp.
 - Só grava se `status` = **ganho** e o campo **Contratação** = **TOTALSAFETY**; o resto responde `200 {ignorado: true}`.

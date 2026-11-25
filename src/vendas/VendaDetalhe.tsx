@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowLeftRight, Building2, CheckCircle2, ClipboardCheck, ExternalLink, MessageSquare, Paperclip } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { STANDARD_DELIVERABLES } from '../data/deliverables'
+import DeliverablesViewer from '../components/DeliverablesViewer'
 import {
   anexar,
   anexos,
@@ -14,7 +14,7 @@ import {
   empresas,
   entregaveisDaEmpresa,
   entregaveisDaVenda,
-  gerarEntregaveis,
+  ligarEntregaveis,
   grupos,
   historico,
   lerVenda,
@@ -86,7 +86,7 @@ export function VendaDetalhe({ id }: { id: string }) {
       </nav>
 
       {passo === 'empresa' && <PassoEmpresa v={v} />}
-      {passo === 'entregaveis' && <PassoEntregaveis v={v} onPronto={() => setPasso('sgg')} />}
+      {passo === 'entregaveis' && <PassoEntregaveis v={v} />}
       {passo === 'sgg' && <PassoSgg v={v} onPronto={() => setPasso('acompanhamento')} />}
       {passo === 'acompanhamento' && <Acompanhamento v={v} />}
 
@@ -227,109 +227,69 @@ function PassoEmpresa({ v }: { v: Venda }) {
 }
 
 // ---------------------------------------------------------------- 2. entregáveis
-function PassoEntregaveis({ v, onPronto }: { v: Venda; onPronto: () => void }) {
+// Usa o painel de Entregáveis do sistema (DeliverablesViewer): cartões, "Registrar Entregável" (mesmo formulário),
+// Tornar Pendente, editar, anexar PDF. Mostra só os da venda; o que for cadastrado ali é ligado à venda.
+function PassoEntregaveis({ v }: { v: Venda }) {
   const qc = useQueryClient()
   const daEmpresa = useQuery({ queryKey: ['entregaveis', v.company_id], queryFn: () => entregaveisDaEmpresa(v.company_id!), enabled: !!v.company_id })
   const daVenda = useQuery({ queryKey: ['venda-entregaveis', v.id], queryFn: () => entregaveisDaVenda(v.id) })
   const [marcados, setMarcados] = useState<string[]>([])
-  const jaTem = useMemo(() => new Set((daEmpresa.data ?? []).map((d) => d.title)), [daEmpresa.data])
-  const gerar = useMutation({
-    mutationFn: () =>
-      gerarEntregaveis(
-        v.id,
-        v.company_id!,
-        STANDARD_DELIVERABLES.filter((d: { value: string }) => marcados.includes(d.value)).map(
-          (d: { value: string; defaultType: string; defaultStatus: string }) => ({ title: d.value, type: d.defaultType, status: d.defaultStatus }),
-        ),
-      ),
+  const atualizar = () => {
+    qc.invalidateQueries({ queryKey: ['entregaveis', v.company_id] })
+    qc.invalidateQueries({ queryKey: ['venda-entregaveis', v.id] })
+  }
+  const ligar = useMutation({
+    mutationFn: (ids: string[]) => ligarEntregaveis(v.id, ids),
     onSuccess: () => {
       setMarcados([])
-      qc.invalidateQueries({ queryKey: ['entregaveis', v.company_id] })
-      qc.invalidateQueries({ queryKey: ['venda-entregaveis', v.id] })
+      atualizar()
     },
   })
 
-  if (!v.company_id) return <section className="card">Cadastre ou ligue a empresa no passo 1 antes de gerar os entregáveis.</section>
-  // só libera a marcação com a lista da empresa carregada (para saber o que já existe)
+  if (!v.company_id) return <section className="card">Cadastre ou ligue a empresa no passo 1 antes dos entregáveis.</section>
   if (daEmpresa.isPending || daVenda.isPending) return <section className="card text-subtitle">Carregando os entregáveis da empresa…</section>
-  if (daEmpresa.isError) return <section className="card vendas-erro">Não foi possível carregar os entregáveis da empresa.</section>
-  const daVendaSet = new Set(daVenda.data ?? [])
-  const daEmpresaPorTitulo = new Map((daEmpresa.data ?? []).map((d) => [d.title, d.id]))
-  return (
-    <section className="card">
-      <p className="text-subtitle">
-        Marque os entregáveis contratados. Os que ainda não existem são criados na empresa (como na tela de Entregáveis); os que já existem são só
-        ligados à venda, sem alterar nada neles.
-      </p>
-      <div className="vendas-check">
-        {STANDARD_DELIVERABLES.map((d: { value: string; label: string; defaultType: string }) => {
-          const existe = jaTem.has(d.value)
-          const naVenda = daVendaSet.has(daEmpresaPorTitulo.get(d.value) ?? '')
-          return (
-            <label key={d.value} className={naVenda ? 'existe' : ''}>
-              <input
-                type="checkbox"
-                disabled={naVenda}
-                checked={naVenda || marcados.includes(d.value)}
-                onChange={(e) => setMarcados((m) => (e.target.checked ? [...m, d.value] : m.filter((x) => x !== d.value)))}
-              />
-              {d.label} <span className="text-subtitle">{d.defaultType}</span>
-              {naVenda ? (
-                <span className="text-subtitle"> · já está na venda</span>
-              ) : (
-                existe && <span className="text-subtitle"> · já existe na empresa (só liga)</span>
-              )}
-            </label>
-          )
-        })}
-      </div>
-      <div className="vendas-acoes">
-        <button className="btn btn-primary" disabled={!marcados.length || gerar.isPending} onClick={() => gerar.mutate()}>
-          {gerar.isPending ? 'Gerando…' : `Gerar / ligar ${marcados.length || ''} entregável(is)`}
-        </button>
-        <button className="btn btn-secondary" onClick={onPronto}>
-          Próximo: Integração SGG
-        </button>
-      </div>
-      {gerar.isSuccess && (
-        <p className="vendas-ok">
-          ✓ {gerar.data.criados} criado(s), {gerar.data.ligados} já existente(s) ligado(s) à venda
-          {gerar.data.falhas.length ? ` · falharam: ${gerar.data.falhas.join(', ')}` : ''}.
-        </p>
-      )}
-      {gerar.isError && <p className="vendas-erro">{erroMsg(gerar.error)}</p>}
-      <TabelaEntregaveis lista={(daEmpresa.data ?? []).filter((d) => daVendaSet.has(d.id))} titulo="Gerados por esta venda" />
-    </section>
-  )
-}
-
-function TabelaEntregaveis({ lista, titulo }: { lista: { id: string; title: string; status: string; dataEmissao?: string | null; validityDate?: string | null; deliveredDate?: string | null }[]; titulo: string }) {
-  if (!lista.length) return null
+  const naVenda = new Set(daVenda.data ?? [])
+  const existentes = (daEmpresa.data ?? []).filter((d) => !naVenda.has(d.id))
   return (
     <>
-      <h3 className="vendas-sub">{titulo}</h3>
-      <table className="vendas-tabela">
-        <thead>
-          <tr>
-            <th>Documento</th>
-            <th>Status</th>
-            <th>Emissão</th>
-            <th>Entrega</th>
-            <th>Validade</th>
-          </tr>
-        </thead>
-        <tbody>
-          {lista.map((d) => (
-            <tr key={d.id}>
-              <td>{d.title}</td>
-              <td>{d.status}</td>
-              <td>{dataBr(d.dataEmissao)}</td>
-              <td>{dataBr(d.deliveredDate)}</td>
-              <td>{dataBr(d.validityDate)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <section className="card">
+        <p className="text-subtitle">
+          Entregáveis desta venda. Use <b>Registrar Entregável</b> para cadastrar (mesmo formulário da tela de Entregáveis) — o que for cadastrado aqui
+          já fica ligado à venda.
+        </p>
+        <DeliverablesViewer
+          key={(daVenda.data ?? []).join(',')}
+          companyId={v.company_id}
+          onlyIds={daVenda.data ?? []}
+          onAdded={async (criados) => {
+            await ligarEntregaveis(v.id, criados.map((c) => c.id))
+            atualizar()
+          }}
+          onUpdate={atualizar}
+        />
+      </section>
+      {existentes.length > 0 && (
+        <section className="card">
+          <h3 className="vendas-sub">Ligar entregáveis que a empresa já tem</h3>
+          <p className="text-subtitle">Só liga à venda; nada é alterado no entregável.</p>
+          <div className="vendas-check">
+            {existentes.map((d) => (
+              <label key={d.id}>
+                <input
+                  type="checkbox"
+                  checked={marcados.includes(d.id)}
+                  onChange={(e) => setMarcados((m) => (e.target.checked ? [...m, d.id] : m.filter((x) => x !== d.id)))}
+                />
+                {d.title} <span className="text-subtitle">{d.status}</span>
+              </label>
+            ))}
+          </div>
+          <button className="btn btn-secondary" disabled={!marcados.length || ligar.isPending} onClick={() => ligar.mutate(marcados)}>
+            Ligar {marcados.length || ''} à venda
+          </button>
+          {ligar.isError && <p className="vendas-erro">{erroMsg(ligar.error)}</p>}
+        </section>
+      )}
     </>
   )
 }
@@ -429,6 +389,22 @@ function Acompanhamento({ v }: { v: Venda }) {
           </ul>
         )}
         {status.isError && <p className="vendas-erro">{erroMsg(status.error)}</p>}
+        {!!gerados.length && v.company_id && (
+          <>
+            <h3 className="vendas-sub">Detalhes dos entregáveis</h3>
+            {/* painel do sistema: remonta quando um status muda aqui, para mostrar o valor novo */}
+            <DeliverablesViewer
+              key={`${(daVenda.data ?? []).join(',')}|${hist.data?.length ?? 0}`}
+              companyId={v.company_id}
+              onlyIds={daVenda.data ?? []}
+              onAdded={async (criados) => {
+                await ligarEntregaveis(v.id, criados.map((c) => c.id))
+                recarregar('venda-entregaveis', 'entregaveis')
+              }}
+              onUpdate={() => recarregar('entregaveis', 'venda')}
+            />
+          </>
+        )}
         {!!hist.data?.length && (
           <>
             <h3 className="vendas-sub">Histórico</h3>

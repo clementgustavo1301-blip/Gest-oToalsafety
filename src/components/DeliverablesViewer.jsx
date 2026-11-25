@@ -49,7 +49,9 @@ function normalizeText(value) {
   return String(value || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-const DeliverablesViewer = ({ companyId, onUpdate }) => {
+// onlyIds / onAdded (opcionais): usados pela aba Venda Totalsafety para mostrar só os entregáveis da venda
+// e ligar à venda os cadastrados aqui. Sem eles, o comportamento é o de sempre.
+const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = null }) => {
   const initialSnap = useMemo(() => getCachedSnapshot(companyId), [companyId]);
   const [filterType, setFilterType] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
@@ -242,9 +244,10 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
       fileName = await uploadDocument(items[0].file, `deliverables/${companyId}`);
     }
 
-    await Promise.all(
+    const created = await Promise.all(
       items.map(data => addDeliverable({ ...data, fileName, companyId }))
     );
+    if (onAdded) await onAdded(created.filter(Boolean));
 
     setShowModal(false);
     await loadData(false);
@@ -307,7 +310,9 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
       return Number.isNaN(dt.getTime()) ? '' : dt.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
     };
 
-    return deliverables.map(d => {
+    // onlyIds (opcional): mostra só esses entregáveis (ex.: os de uma venda Totalsafety)
+    const base = onlyIds ? deliverables.filter(d => onlyIds.includes(d.id)) : deliverables;
+    return base.map(d => {
       const itemIsPcaPprAet = isPcaPprAet(d);
       const itemIsProgram = !itemIsPcaPprAet && d.type === 'programa' && isProgram(d);
       const itemIsDelivered = isDelivered(d);
@@ -338,7 +343,7 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
         _fmtDelivered: fmtDate(d.deliveredDate),
       };
     });
-  }, [deliverables, today]);
+  }, [deliverables, today, onlyIds]);
 
   const normRespFilter = useMemo(() => normalizeText(filterResponsible), [filterResponsible]);
   const normQuery = useMemo(() => normalizeText(deferredSearchTerm), [deferredSearchTerm]);
