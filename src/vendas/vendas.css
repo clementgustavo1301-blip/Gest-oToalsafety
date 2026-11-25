@@ -24,7 +24,6 @@
 .vendas-aviso { color: var(--warning); font-weight: 600; }
 .vendas-vazio { color: var(--text-secondary); }
 .vendas-erro { color: var(--danger); font-size: 0.8rem; }
-.vendas-ok { color: var(--success); font-size: 0.8rem; }
 .vendas-status {
   align-self: flex-start; font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: 999px;
   background: var(--warning-light); color: var(--warning);
@@ -50,18 +49,12 @@
 .vendas-dados[open] > summary { margin-bottom: 0.6rem; }
 .vendas-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }
 .vendas-grade > div { display: flex; flex-direction: column; gap: 0.1rem; font-size: 0.85rem; }
-.vendas-escopo summary { cursor: pointer; font-size: 0.8rem; color: var(--text-secondary); }
-.vendas-escopo pre { white-space: pre-wrap; font: inherit; font-size: 0.8rem; margin: 0.5rem 0 0; }
 .vendas-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.6rem; margin: 0.6rem 0; }
 .vendas-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.78rem; color: var(--text-secondary); }
 .vendas-check { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.35rem; margin: 0.6rem 0; }
 .vendas-check label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.84rem; }
 .vendas-check label.existe { opacity: 0.65; }
-.vendas-acoes { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.4rem; }
 .vendas-sub { display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem; font-weight: 700; margin: 0.6rem 0 0.4rem; }
-.vendas-tabela { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-.vendas-tabela th, .vendas-tabela td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); }
-.vendas-tabela th { color: var(--text-secondary); font-weight: 600; }
 /* acompanhamento: coluna principal (resumo + atividade) e lateral (anexos), cada uma empilha sozinha */
 .vendas-acomp { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0.75rem; align-items: start; }
 .vendas-acomp-principal { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
@@ -87,17 +80,7 @@
 .vendas-auditoria li { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.45rem 0; border-top: 1px solid var(--border); }
 .vendas-avatar { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 0.75rem; font-weight: 700; background: var(--primary-light); color: var(--primary); }
 .vendas-acomp-lado .vendas-anexos li { display: flex; flex-direction: column; }
-.vendas-trilha { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; }
-.vendas-etapa {
-  display: flex; flex-direction: column; gap: 0.2rem; padding: 0.55rem; border-radius: var(--radius-md);
-  border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit; cursor: pointer; text-align: left;
-}
-.vendas-etapa.atual { border-color: var(--primary); background: var(--primary-light); }
-.vendas-etapa:disabled { cursor: default; }
-.vendas-hist { margin: 0.6rem 0 0; padding-left: 1rem; font-size: 0.76rem; color: var(--text-secondary); }
-.vendas-anexos, .vendas-coments { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.82rem; }
-.vendas-coments p { margin: 0.15rem 0 0; white-space: pre-wrap; }
-.vendas-coments + .vendas-inp { margin-bottom: 0.45rem; }
+.vendas-anexos { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.82rem; }
 .vendas-upload { cursor: pointer; }
 
 /* descrição do card (markdown do ClickUp) */
@@ -110,9 +93,7 @@
 .vendas-descricao p { white-space: pre-line; } /* texto puro do card: uma linha por item */
 
 /* entregáveis da venda: cada um com os 3 status */
-.vendas-entregaveis { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.vendas-entregavel { list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.55rem 0.65rem; }
-.vendas-entregavel-topo { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-.vendas-entregavel .vendas-trilha { display: flex; gap: 0.3rem; }
-.vendas-entregavel .vendas-etapa { padding: 0.25rem 0.6rem; font-size: 0.76rem; font-weight: 600; }
-.vendas-entregavel-datas { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin-top: 0.35rem; }
+
+.vendas-ligar > summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+.vendas-ligar[open] > summary { margin-bottom: 0.4rem; }
+.vendas-mais { margin-top: 0.6rem; width: 100%; }

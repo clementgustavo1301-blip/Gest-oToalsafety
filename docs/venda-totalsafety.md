@@ -8,13 +8,13 @@ Aba **Venda Totalsafety** (`/vendas-totalsafety`, menu para SST, Diretoria/Admin
 2. **Entregáveis** — o **painel de Entregáveis do sistema** (`DeliverablesViewer`) só com os da venda: "Registrar Entregável" (o mesmo formulário), "Cadastrar em Lote", cartões, Tornar Pendente/Marcar Entregue, editar, anexar PDF. O que for cadastrado ali fica ligado à venda; dá também para ligar entregáveis que a empresa já tem (sem alterá-los).
 3. **Palestra/Treinamento** — o **calendário de treinamentos da empresa** (`TrainingCalendar`, o da aba Calendário) com o "Novo Agendamento na Agenda".
 4. **Integração SGG** — a própria aba Integração, aberta dentro da venda.
-5. **Acompanhamento ("mini ClickUp")** — separado em: **Entregáveis** (progresso "N de M concluídos", cada um com a etiqueta de status dos cartões do sistema — `STATUS_CONFIG` exportado do `DeliverablesViewer` — e a validade; a gestão fica no passo 2), contrato com o aviso de renovação, **Comentários** da equipe, **Anexos** (os do card + enviados) e **Auditoria** (mudanças de status da venda: quem e quando). Comentário e auditoria não se misturam.
+5. **Acompanhamento ("mini ClickUp")** — separado em: **Entregáveis** (progresso "N de M concluídos", cada um com a etiqueta de status dos cartões do sistema — `STATUS_CONFIG` exportado do `DeliverablesViewer` — e a validade; a gestão fica no passo 2), contrato com o aviso de renovação, **Comentários** da equipe (20 por vez, mais novos primeiro, "Carregar mais comentários"), **Anexos** (os do card + enviados) e **Auditoria** (mudanças de status da venda: quem e quando). Comentário e auditoria não se misturam.
 
 ## Status da venda (é um contrato — não tem "Concluído")
 - **Aguardando iniciar** — como chega do ClickUp, sem nenhuma ação na tela.
 - **Em andamento** — automático na primeira ação: ligar/cadastrar empresa, contrato, entregável (cadastrar, ligar ou mudar nos cartões), agendamento, comentário ou anexo.
 - **Cancelado** — só pelo botão **Cancelar venda** (pede o motivo, que vai para os comentários). **Reabrir venda** volta para Em andamento.
-- Cada mudança fica no histórico (quem e quando).
+- Cada mudança fica na **auditoria** (quem e quando), separada dos comentários.
 
 ## Renovação
 A data de **fim do contrato** avisa a renovação — no topo da venda e no cartão da lista: "Contrato até dd/mm/aaaa"; **"Renovar: vence em N dias"** quando faltam até **60 dias** (`DIAS_AVISO_RENOVACAO` em `src/vendas/api.ts`); "Contrato vencido em …" depois do fim; "Fim do contrato não informado" sem contrato. Na lista, o filtro **A renovar** junta as vencidas e as que vencem em até 60 dias (canceladas ficam de fora). Como o contrato é o da tabela `contracts`, ele também conta em "Contratos Ativos" do Dashboard.
@@ -34,7 +34,7 @@ Na lista, **Importar do ClickUp**: cola o link do card (ex.: `https://app.clicku
 - Só grava se `status` = **ganho** e o campo **Contratação** = **TOTALSAFETY**; o resto responde `200 {ignorado: true}`.
 - Grava/atualiza `vendas_totalsafety` pelo id do card (reenvio não duplica; status, empresa, comentários e anexos da tela não são alterados).
 - Liga automaticamente à empresa com o mesmo CNPJ.
-- Campos lidos: nome do card, "Empresa:" da descrição, descrição/escopo, CNPJ, Cidade, Estado, Grau de Risco, Quantidade de Funcionários, 💸 Oportunidade, VENDEDOR, Id Agendor, Whatsapp, data de entrega (due_date) e anexos.
+- Campos lidos: nome do card, "Empresa:" da descrição, descrição/escopo, CNPJ, Cidade, Estado, Grau de Risco, Quantidade de Funcionários, 💸 Oportunidade, VENDEDOR, Id Agendor, Whatsapp e anexos. O card completo fica guardado em `dados_clickup` (o vencimento do card não é usado).
 - **Segurança (opcional)**: sem variável configurada aceita qualquer chamada (decisão de 2026-11-25). Para exigir, configure na Vercel `CLICKUP_WEBHOOK_SECRET` (assinatura `X-Signature` do webhook da API do ClickUp) ou `CLICKUP_WEBHOOK_TOKEN` (enviado no cabeçalho `x-webhook-token` ou em `?token=`).
 - Usa `VITE_SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (já existentes na Vercel).
 
@@ -54,6 +54,14 @@ Banco local no Docker com uma cópia do backup — feito em 2026-11-25 em `C:\Ge
 4. `npm run dev`. Login: os usuários do backup entram com a senha de sempre; há também um usuário de teste local (credenciais em `C:\Gest-local\credenciais-teste.txt`).
 5. As funções de `api/` não rodam no `npm run dev`. Para testar a importação (e a Integração SGG) local: `npx vite --config vite.local.config.mjs --port 5190` — arquivo só da máquina (fora do git por `.git/info/exclude`) que usa o `vite.config.ts` do projeto e serve `/api/*` no próprio Vite, relendo o `.env.local` a cada chamada.
 
+## Testes
+`npm test` (Vitest, só desenvolvimento — não entra no build). Ficam em `tests/vendas/` (fora de `api/`, porque na Vercel todo arquivo de `api/` vira função) e cobrem só esta aba:
+- `clickup-webhook.test.js` — leitura do card, filtro ganho + TOTALSAFETY, chave opcional, gravação sem duplicar e sem mexer em status/empresa/contrato;
+- `clickup-importar.test.js` — link → id, leitura do card (só GET, token), login/acesso, card que não é venda (422);
+- `api.test.ts` — status e auditoria (mudança concorrente, falha da auditoria), renovação (limites de 60 dias), contrato pelas funções do sistema, importação, paginação dos comentários, vínculo de entregáveis;
+- `situacao.test.ts` — a etiqueta do Acompanhamento igual à dos cartões do sistema.
+Supabase, storageService e ClickUp são simulados; os dados de card são fictícios (o repositório é público).
+
 ## Código
-`src/vendas/` (por feature): `VendasPage.tsx` (lista + rotas), `VendaDetalhe.tsx` (passos e acompanhamento), `api.ts` (Supabase + funções do sistema), `tipos.ts`, `formato.ts`, `vendas.css` (preso em `.vendas`, cores do tema).
-Fora da pasta: rota em `src/App.jsx`, item de menu em `src/components/Sidebar.jsx` e tipos mínimos `src/services/storageService.d.ts`, `src/context/AuthContext.d.ts`, `src/data/deliverables.d.ts` (padrão do `schedulePdfGenerator.d.ts`; não mudam o JavaScript).
+`src/vendas/` (por feature): `VendasPage.tsx` (lista + rotas), `VendaDetalhe.tsx` (passos e acompanhamento), `api.ts` (Supabase + funções do sistema), `situacao.ts` (etiqueta do entregável pelas regras do sistema), `tipos.ts`, `formato.ts`, `vendas.css` (preso em `.vendas`, cores do tema).
+Fora da pasta: rota em `src/App.jsx`, item de menu em `src/components/Sidebar.jsx` tipos mínimos `src/services/storageService.d.ts`, `src/context/AuthContext.d.ts`, `src/data/deliverables.d.ts`, `src/utils/deliverableTiming.d.ts`, `src/components/DeliverablesViewer.d.ts`, `TrainingCalendar.d.ts`, `AddContractModal.d.ts` (padrão do `schedulePdfGenerator.d.ts`; não mudam o JavaScript). Mudanças pequenas em arquivos do sistema, todas opcionais (sem elas o comportamento é o de sempre): `DeliverablesViewer` (`onlyIds`, `onAdded`, exporta `STATUS_CONFIG`), `AddContractModal` (`initial`), `storageService` (`updateContract` aceita início/fim; entregáveis e treinamentos lidos em páginas de 1000 — corrige o corte do Supabase em 1000 linhas).

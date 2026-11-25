@@ -1,10 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowLeftRight, Building2, CheckCircle2, ClipboardCheck, ExternalLink, FileText, GraduationCap, History, MessageSquare, Paperclip } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import AddContractModal, { type DadosContratoModal } from '../components/AddContractModal'
-import DeliverablesViewer, { STATUS_CONFIG } from '../components/DeliverablesViewer'
+import DeliverablesViewer from '../components/DeliverablesViewer'
 import TrainingCalendar from '../components/TrainingCalendar'
 
 // Integração SGG (aba do sistema) dentro da venda; carregada só quando o passo é aberto
@@ -36,8 +36,9 @@ import {
   type NovaEmpresa,
 } from './api'
 import { Descricao } from './Descricao'
+import { situacao } from './situacao'
 import { classeStatus, dataBr, dataHora, moeda, tamanho } from './formato'
-import { type Venda } from './tipos'
+import type { Venda } from './tipos'
 
 const PASSOS = [
   { id: 'empresa', nome: '1. Empresa', icone: Building2 },
@@ -131,8 +132,8 @@ function StatusVenda({ v }: { v: Venda }) {
       if (para === 'Cancelado') {
         const motivo = window.prompt('Cancelar esta venda? Escreva o motivo (vai para os comentários):')
         if (motivo === null) return
-        await mudarStatus(v.id, v.status, 'Cancelado', autor, userId)
-        if (motivo.trim()) await comentar(v.id, `Venda cancelada: ${motivo.trim()}`, autor, userId)
+        const mudou = await mudarStatus(v.id, v.status, 'Cancelado', autor, userId)
+        if (mudou && motivo.trim()) await comentar(v.id, `Venda cancelada: ${motivo.trim()}`, autor, userId)
       } else {
         if (!window.confirm('Reabrir esta venda (volta para Em andamento)?')) return
         await mudarStatus(v.id, 'Cancelado', 'Em andamento', autor, userId)
@@ -306,8 +307,8 @@ function ContratoVenda({ v }: { v: Venda }) {
   const c = v.contrato
   const [modal, setModal] = useState(false)
   const [editando, setEditando] = useState(false)
-  const [inicio, setInicio] = useState(c?.start_date ?? '')
-  const [fim, setFim] = useState(c?.end_date ?? '')
+  const [inicio, setInicio] = useState('')
+  const [fim, setFim] = useState('')
   const [escolhido, setEscolhido] = useState('')
   const existentes = useQuery({ queryKey: ['contratos', v.company_id], queryFn: () => contratosDaEmpresa(v.company_id!), enabled: !!v.company_id && !c })
   const atualizar = async () => {
@@ -404,7 +405,14 @@ function ContratoVenda({ v }: { v: Venda }) {
                   }}
                 />
               </label>
-              <button className="btn btn-secondary" onClick={() => setEditando(true)}>
+              <button
+                className="btn btn-secondary"
+                onClick={() => {
+                  setInicio(c.start_date ?? '')
+                  setFim(c.end_date ?? '')
+                  setEditando(true)
+                }}
+              >
                 Alterar datas (renovação)
               </button>
             </div>
@@ -490,15 +498,19 @@ function PassoEntregaveis({ v }: { v: Venda }) {
           companyId={v.company_id}
           onlyIds={daVenda.data ?? []}
           onAdded={async (criados) => {
-            await ligarEntregaveis(v.id, criados.map((c) => c.id))
+            try {
+              await ligarEntregaveis(v.id, criados.map((c) => c.id))
+            } catch (e) {
+              window.alert(`O entregável foi cadastrado na empresa, mas não foi ligado à venda: ${erroMsg(e)} Use "Ligar entregáveis que a empresa já tem".`)
+            }
             atualizar()
           }}
           onUpdate={atualizar}
         />
       </section>
       {existentes.length > 0 && (
-        <section className="card">
-          <h3 className="vendas-sub">Ligar entregáveis que a empresa já tem</h3>
+        <details className="card vendas-ligar">
+          <summary>Ligar entregáveis que a empresa já tem ({existentes.length})</summary>
           <p className="text-subtitle">Só liga à venda; nada é alterado no entregável.</p>
           <div className="vendas-check">
             {existentes.map((d) => (
@@ -508,7 +520,7 @@ function PassoEntregaveis({ v }: { v: Venda }) {
                   checked={marcados.includes(d.id)}
                   onChange={(e) => setMarcados((m) => (e.target.checked ? [...m, d.id] : m.filter((x) => x !== d.id)))}
                 />
-                {d.title} <span className="text-subtitle">{d.status}</span>
+                {d.title} <span className="text-subtitle">{situacao(d).label}</span>
               </label>
             ))}
           </div>
@@ -516,7 +528,7 @@ function PassoEntregaveis({ v }: { v: Venda }) {
             Ligar {marcados.length || ''} à venda
           </button>
           {ligar.isError && <p className="vendas-erro">{erroMsg(ligar.error)}</p>}
-        </section>
+        </details>
       )}
     </>
   )
@@ -549,20 +561,18 @@ function PassoSgg() {
 // ---------------------------------------------------------------- 5. acompanhamento ("mini ClickUp")
 // Resumo (entregáveis e contrato), comentários da equipe, anexos e auditoria (quem mudou o status e quando) — separados.
 // Os entregáveis são geridos no passo 2 (cartões do sistema); aqui só a situação de cada um.
-const CONCLUIDOS = ['entregue', 'nao_se_aplica', 'cancelado']
-
-/** Mesma regra de "vencido" dos cartões: validade passada e não é "Não se aplica"/cancelado. */
-function statusDoCartao(d: { status: string; validityDate?: string | null }) {
-  const hoje = new Date().toISOString().slice(0, 10)
-  if (d.validityDate && d.validityDate.slice(0, 10) < hoje && !['nao_se_aplica', 'cancelado'].includes(d.status)) return 'vencido'
-  return d.status
-}
 
 function Acompanhamento({ v, irPara }: { v: Venda; irPara: (p: Passo) => void }) {
   const qc = useQueryClient()
   const { autor, userId } = useAutor()
   const iniciar = useIniciar(v)
-  const coms = useQuery({ queryKey: ['comentarios', v.id], queryFn: () => comentarios(v.id) })
+  // comentários em páginas (mais novos primeiro); 'Carregar mais' busca a próxima
+  const coms = useInfiniteQuery({
+    queryKey: ['comentarios', v.id],
+    queryFn: ({ pageParam }) => comentarios(v.id, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (ultima, todas) => (ultima.temMais ? todas.length : undefined),
+  })
   const arqs = useQuery({ queryKey: ['anexos', v.id], queryFn: () => anexos(v.id) })
   const hist = useQuery({ queryKey: ['historico', v.id], queryFn: () => historico(v.id) })
   const daEmpresa = useQuery({ queryKey: ['entregaveis', v.company_id], queryFn: () => entregaveisDaEmpresa(v.company_id!), enabled: !!v.company_id })
@@ -588,11 +598,12 @@ function Acompanhamento({ v, irPara }: { v: Venda; irPara: (p: Passo) => void })
 
   const naVenda = new Set(daVenda.data ?? [])
   const itens = (daEmpresa.data ?? []).filter((d) => naVenda.has(d.id))
-  const feitos = itens.filter((d) => CONCLUIDOS.includes(d.status) && statusDoCartao(d) !== 'vencido').length
+  const feitos = itens.filter((d) => situacao(d).concluido).length
   const r = renovacao(v.contrato?.end_date)
 
   // mais novos primeiro
-  const listaComentarios = [...(coms.data ?? [])].reverse()
+  // sem repetir se um comentário novo empurrou a lista entre uma página e outra
+  const listaComentarios = [...new Map((coms.data?.pages ?? []).flatMap((p) => p.itens).map((c) => [c.id, c])).values()]
   const auditoria = [...(hist.data ?? [])].reverse()
 
   return (
@@ -621,11 +632,11 @@ function Acompanhamento({ v, irPara }: { v: Venda; irPara: (p: Passo) => void })
               </p>
               <ul className="vendas-itens">
                 {itens.map((d) => {
-                  const s = STATUS_CONFIG[statusDoCartao(d)] ?? STATUS_CONFIG.pendente
+                  const s = situacao(d)
                   return (
                     <li key={d.id}>
                       <span className="vendas-item-nome">{d.title}</span>
-                      <span className="text-subtitle">{d.validityDate ? `validade ${dataBr(d.validityDate.slice(0, 10))}` : ''}</span>
+                      <span className="text-subtitle">{s.validade ? `validade ${s.validade}` : ''}</span>
                       <span className="vendas-etiqueta" style={{ color: s.color, background: s.bg }}>
                         {s.icon} {s.label}
                       </span>
@@ -668,73 +679,78 @@ function Acompanhamento({ v, irPara }: { v: Venda; irPara: (p: Passo) => void })
                 </div>
               </li>
             ))}
-            {!listaComentarios.length && <li className="text-subtitle">Nenhum comentário.</li>}
+            {!listaComentarios.length && !coms.isPending && <li className="text-subtitle">Nenhum comentário.</li>}
           </ul>
+          {coms.isError && <p className="vendas-erro">{erroMsg(coms.error)}</p>}
+          {coms.hasNextPage && (
+            <button className="btn btn-secondary vendas-mais" disabled={coms.isFetchingNextPage} onClick={() => coms.fetchNextPage()}>
+              {coms.isFetchingNextPage ? 'Carregando…' : 'Carregar mais comentários'}
+            </button>
+          )}
         </section>
       </div>
 
-      <div className="vendas-acomp-principal">
-      <section className="card vendas-acomp-lado">
-        <h3 className="vendas-sub">
-          <Paperclip size={15} /> Anexos
-        </h3>
-        <ul className="vendas-anexos">
-          {v.anexos_clickup.map((a) => (
-            <li key={a.id}>
-              <a href={a.url ?? v.clickup_url ?? '#'} target="_blank" rel="noreferrer" title={a.url ? undefined : 'Abrir no card do ClickUp'}>
-                {a.nome}
-              </a>
-              <span className="text-subtitle">ClickUp · {tamanho(a.tamanho)}</span>
-            </li>
-          ))}
-          {(arqs.data ?? []).map((a) => (
-            <li key={a.id}>
-              <a href={urlArquivo(a.caminho)} target="_blank" rel="noreferrer">
-                {a.nome}
-              </a>
-              <span className="text-subtitle">
-                {a.autor} · {dataHora(a.created_at)} · {tamanho(a.tamanho)}
-              </span>
-            </li>
-          ))}
-          {!v.anexos_clickup.length && !arqs.data?.length && <li className="text-subtitle">Nenhum anexo.</li>}
-        </ul>
-        <label className="btn btn-secondary vendas-upload">
-          {enviarAnexo.isPending ? 'Enviando…' : '+ Anexar arquivo'}
-          <input
-            type="file"
-            hidden
-            disabled={enviarAnexo.isPending}
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (f) enviarAnexo.mutate(f)
-              e.target.value = ''
-            }}
-          />
-        </label>
-        {enviarAnexo.isError && <p className="vendas-erro">{erroMsg(enviarAnexo.error)}</p>}
-      </section>
+      <div className="vendas-acomp-principal vendas-acomp-lado">
+        <section className="card">
+          <h3 className="vendas-sub">
+            <Paperclip size={15} /> Anexos
+          </h3>
+          <ul className="vendas-anexos">
+            {v.anexos_clickup.map((a) => (
+              <li key={a.id}>
+                <a href={a.url ?? v.clickup_url ?? '#'} target="_blank" rel="noreferrer" title={a.url ? undefined : 'Abrir no card do ClickUp'}>
+                  {a.nome}
+                </a>
+                <span className="text-subtitle">ClickUp · {tamanho(a.tamanho)}</span>
+              </li>
+            ))}
+            {(arqs.data ?? []).map((a) => (
+              <li key={a.id}>
+                <a href={urlArquivo(a.caminho)} target="_blank" rel="noreferrer">
+                  {a.nome}
+                </a>
+                <span className="text-subtitle">
+                  {a.autor} · {dataHora(a.created_at)} · {tamanho(a.tamanho)}
+                </span>
+              </li>
+            ))}
+            {!v.anexos_clickup.length && !arqs.data?.length && <li className="text-subtitle">Nenhum anexo.</li>}
+          </ul>
+          <label className="btn btn-secondary vendas-upload">
+            {enviarAnexo.isPending ? 'Enviando…' : '+ Anexar arquivo'}
+            <input
+              type="file"
+              hidden
+              disabled={enviarAnexo.isPending}
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) enviarAnexo.mutate(f)
+                e.target.value = ''
+              }}
+            />
+          </label>
+          {enviarAnexo.isError && <p className="vendas-erro">{erroMsg(enviarAnexo.error)}</p>}
+        </section>
 
-      <section className="card">
-        <h3 className="vendas-sub">
-          <History size={15} /> Auditoria
-        </h3>
-        <p className="text-subtitle">Mudanças de status da venda: quem e quando.</p>
-        <ul className="vendas-auditoria">
-          {auditoria.map((h) => (
-            <li key={h.id}>
-              <span className="text-subtitle">
-                {dataHora(h.created_at)} · {h.autor}
-              </span>
-              <span>
-                {h.entregavel ? <b>{h.entregavel}: </b> : null}
-                {h.de ?? '—'} → <b>{h.para}</b>
-              </span>
-            </li>
-          ))}
-          {!auditoria.length && <li className="text-subtitle">Nenhuma mudança ainda.</li>}
-        </ul>
-      </section>
+        <section className="card">
+          <h3 className="vendas-sub">
+            <History size={15} /> Auditoria
+          </h3>
+          <p className="text-subtitle">Mudanças de status da venda: quem e quando.</p>
+          <ul className="vendas-auditoria">
+            {auditoria.map((h) => (
+              <li key={h.id}>
+                <span className="text-subtitle">
+                  {dataHora(h.created_at)} · {h.autor}
+                </span>
+                <span>
+                  {h.de ?? '—'} → <b>{h.para}</b>
+                </span>
+              </li>
+            ))}
+            {!auditoria.length && <li className="text-subtitle">Nenhuma mudança ainda.</li>}
+          </ul>
+        </section>
       </div>
     </div>
   )

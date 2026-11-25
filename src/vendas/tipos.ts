@@ -20,7 +20,6 @@ export interface Venda {
   escopo: string | null
   agendor_id: string | null
   whatsapp: string | null
-  data_prevista: string | null
   anexos_clickup: { id: string; nome: string; url: string | null; tamanho: number | null; data: string | null }[]
   /** card completo como chegou do ClickUp */
   dados_clickup: Record<string, unknown> | null
@@ -67,29 +66,18 @@ export interface Anexo {
   created_at: string
 }
 
+/** Auditoria: mudança de status da venda. */
 export interface Historico {
   id: string
   venda_id: string
-  /** versão anterior (status por entregável); null = mudança da venda */
-  deliverable_id: string | null
-  entregavel: string | null
   de: string | null
   para: string
   autor: string | null
   created_at: string
 }
 
-/** Entregável do sistema (tabela deliverables), no formato do storageService (camelCase). */
-export interface Entregavel {
-  id: string
-  title: string
-  type: string
-  status: string
-  dataEmissao?: string | null
-  dueDate?: string | null
-  validityDate?: string | null
-  deliveredDate?: string | null
-}
+/** Entregável do sistema, como o storageService devolve (getDeliverablesByCompany). */
+export type { EntregavelSistema as Entregavel } from '../services/storageService'
 
 export interface Empresa {
   id: string

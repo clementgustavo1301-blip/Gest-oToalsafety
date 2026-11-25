@@ -26,6 +26,9 @@ export interface EntregavelSistema {
   dataEmissao?: string | null;
   validityDate?: string | null;
   deliveredDate?: string | null;
+  dataEnvio?: string | null;
+  fileName?: string | null;
+  ultimaRevisao?: string | null;
   [campo: string]: unknown;
 }
 

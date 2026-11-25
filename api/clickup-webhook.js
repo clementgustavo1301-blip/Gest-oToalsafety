@@ -9,8 +9,8 @@
 // - CLICKUP_WEBHOOK_SECRET: assinatura do webhook da API do ClickUp — cabeçalho X-Signature =
 //   HMAC-SHA256 (hex) do corpo bruto com o "secret" do webhook;
 // - CLICKUP_WEBHOOK_TOKEN: token combinado, no cabeçalho "x-webhook-token" ou em ?token= (automação do ClickUp).
-// Mesmo sem chave, o webhook só cria/atualiza dados vindos do ClickUp: status, empresa, comentários e
-// anexos da tela não são alterados por ele.
+// Mesmo sem chave, o webhook só cria/atualiza dados vindos do ClickUp: status, empresa, contrato,
+// comentários e anexos da tela não são alterados por ele.
 // Usa a assinatura web padrão (Request → Response) para ler o corpo bruto, como a doc da Vercel recomenda
 // para verificar assinatura de webhook.
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -70,14 +70,12 @@ export function valorCampo(campo) {
   }
 }
 
-/** Card → linha de vendas_totalsafety (sem status/empresa, que são da tela). */
+/** Card → linha de vendas_totalsafety (sem status/empresa/contrato, que são da tela). */
 export function vendaDoCard(card) {
   const campos = new Map((card.custom_fields ?? []).map((c) => [semAcento(c.name), c]));
   const campo = (nome) => valorCampo(campos.get(semAcento(nome)));
   const descricao = card.text_content ?? card.description ?? card.markdown_description ?? '';
   const empresa = descricao.match(/Empresa:\**\s*([^\n*]+)/i)?.[1]?.trim();
-  const ms = (x) => (x ? new Date(Number(x)) : null);
-  const prevista = ms(card.due_date);
   return {
     clickup_task_id: String(card.id),
     clickup_url: card.url ?? `https://app.clickup.com/t/${card.id}`,
@@ -93,7 +91,6 @@ export function vendaDoCard(card) {
     escopo: descricao || null,
     agendor_id: campo('Id Agendor') ?? null,
     whatsapp: campo('Whatsapp') ?? null,
-    data_prevista: prevista && !Number.isNaN(prevista.getTime()) ? prevista.toISOString().slice(0, 10) : null,
     anexos_clickup: (card.attachments ?? []).map((a) => ({
       id: a.id,
       nome: a.title,

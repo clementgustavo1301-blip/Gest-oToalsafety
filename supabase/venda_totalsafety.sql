@@ -1,8 +1,9 @@
 -- =====================================================================================
 -- Venda Totalsafety
 -- Vendas ganhas no ClickUp (lista "Negócios", status "ganho", Contratação = TOTALSAFETY)
--- chegam por webhook (api/clickup-webhook.js) e viram um acompanhamento simples
--- ("mini ClickUp"): status, comentários, anexos e os entregáveis gerados para a empresa.
+-- chegam pelo webhook (api/clickup-webhook.js) ou pela importação do link do card
+-- (api/clickup-importar.js) e viram um acompanhamento simples ("mini ClickUp"): status do
+-- contrato, contrato (tabela contracts), entregáveis, comentários, anexos e auditoria.
 --
 -- Só cria objetos novos (nenhuma tabela existente é alterada). Idempotente: pode rodar de novo.
 -- Rodar no SQL Editor do Supabase (ou localmente: ver docs/venda-totalsafety.md).
@@ -46,7 +47,6 @@ create table if not exists public.vendas_totalsafety (
   escopo text,
   agendor_id text,
   whatsapp text,
-  data_prevista date,
   anexos_clickup jsonb not null default '[]'::jsonb,
   -- card completo como chegou (para consulta / campos futuros)
   dados_clickup jsonb,
@@ -63,20 +63,6 @@ create table if not exists public.vendas_totalsafety (
 );
 create index if not exists vendas_totalsafety_cnpj_idx on public.vendas_totalsafety (cnpj);
 create index if not exists vendas_totalsafety_company_idx on public.vendas_totalsafety (company_id);
-
--- banco que já tinha a versão anterior da tabela (status A fazer / Em andamento / Concluído)
-alter table public.vendas_totalsafety
-  add column if not exists contract_id uuid references public.contracts (id) on delete set null,
-  add column if not exists cancelado_em timestamptz,
-  drop column if exists concluido_em,
-  drop constraint if exists vendas_totalsafety_status_check;
--- o gatilho de datas é recriado mais abaixo (o antigo usava concluido_em)
-drop trigger if exists vendas_totalsafety_datas on public.vendas_totalsafety;
-update public.vendas_totalsafety set status = case when status = 'A fazer' then 'Aguardando iniciar' else 'Em andamento' end
-  where status not in ('Aguardando iniciar', 'Em andamento', 'Cancelado');
-alter table public.vendas_totalsafety
-  alter column status set default 'Aguardando iniciar',
-  add constraint vendas_totalsafety_status_check check (status in ('Aguardando iniciar', 'Em andamento', 'Cancelado'));
 create index if not exists vendas_totalsafety_contract_idx on public.vendas_totalsafety (contract_id);
 
 -- ---------------------------------------------------------------- comentários
@@ -88,7 +74,8 @@ create table if not exists public.venda_totalsafety_comentarios (
   texto text not null check (length(trim(texto)) > 0),
   created_at timestamptz not null default now()
 );
-create index if not exists venda_ts_comentarios_venda_idx on public.venda_totalsafety_comentarios (venda_id);
+-- a tela pagina os comentários do mais novo para o mais antigo
+create index if not exists venda_ts_comentarios_venda_data_idx on public.venda_totalsafety_comentarios (venda_id, created_at desc, id desc);
 
 -- ---------------------------------------------------------------- anexos (arquivos no bucket "documents")
 create table if not exists public.venda_totalsafety_anexos (
@@ -104,7 +91,7 @@ create table if not exists public.venda_totalsafety_anexos (
 );
 create index if not exists venda_ts_anexos_venda_idx on public.venda_totalsafety_anexos (venda_id);
 
--- ---------------------------------------------------------------- histórico de status da venda (iniciada, cancelada, reaberta)
+-- ---------------------------------------------------------------- auditoria: mudanças de status da venda (iniciada, cancelada, reaberta)
 create table if not exists public.venda_totalsafety_historico (
   id uuid primary key default gen_random_uuid(),
   venda_id uuid not null references public.vendas_totalsafety (id) on delete cascade,
@@ -115,18 +102,15 @@ create table if not exists public.venda_totalsafety_historico (
   created_at timestamptz not null default now()
 );
 create index if not exists venda_ts_historico_venda_idx on public.venda_totalsafety_historico (venda_id);
--- colunas de uma versão anterior (status por entregável); ficam vazias quando a mudança é da venda
-alter table public.venda_totalsafety_historico
-  add column if not exists deliverable_id uuid references public.deliverables (id) on delete set null,
-  add column if not exists entregavel text;
 
--- ---------------------------------------------------------------- entregáveis gerados pela venda
+-- ---------------------------------------------------------------- entregáveis ligados à venda (os da empresa, tabela deliverables)
 create table if not exists public.venda_totalsafety_entregaveis (
   venda_id uuid not null references public.vendas_totalsafety (id) on delete cascade,
   deliverable_id uuid not null references public.deliverables (id) on delete cascade,
   created_at timestamptz not null default now(),
   primary key (venda_id, deliverable_id)
 );
+create index if not exists venda_ts_entregaveis_deliverable_idx on public.venda_totalsafety_entregaveis (deliverable_id);
 
 -- ---------------------------------------------------------------- datas automáticas do status
 create or replace function public.vendas_totalsafety_datas()
@@ -149,7 +133,7 @@ create trigger vendas_totalsafety_datas
   before update on public.vendas_totalsafety
   for each row execute function public.vendas_totalsafety_datas();
 
--- ---------------------------------------------------------------- RLS (o webhook grava com a service role)
+-- ---------------------------------------------------------------- RLS (webhook e importação gravam com a service role, no servidor)
 alter table public.vendas_totalsafety enable row level security;
 alter table public.venda_totalsafety_comentarios enable row level security;
 alter table public.venda_totalsafety_anexos enable row level security;
@@ -163,7 +147,7 @@ revoke all on public.vendas_totalsafety, public.venda_totalsafety_comentarios, p
 drop policy if exists "Vendas: equipe lê" on public.vendas_totalsafety;
 create policy "Vendas: equipe lê" on public.vendas_totalsafety
   for select to authenticated using (public.pode_ver_vendas_totalsafety());
--- a equipe atualiza status/empresa/contrato; a venda nasce só pelo webhook (service role)
+-- a equipe atualiza status/empresa/contrato; a venda nasce só pelo webhook ou pela importação (service role)
 drop policy if exists "Vendas: equipe atualiza" on public.vendas_totalsafety;
 create policy "Vendas: equipe atualiza" on public.vendas_totalsafety
   for update to authenticated using (public.pode_ver_vendas_totalsafety()) with check (public.pode_ver_vendas_totalsafety());

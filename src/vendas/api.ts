@@ -7,9 +7,9 @@ import { supabase } from '../lib/supabase'
 import {
   addCompany,
   addContract,
-  addDeliverable,
   addGroup,
   getCompanies,
+  getDeliverablesByCompany,
   getDocumentUrl,
   getGroups,
   invalidateStorageCache,
@@ -61,7 +61,8 @@ export async function mudarStatus(vendaId: string, de: StatusVenda, para: Status
   const { data, error } = await supabase.from('vendas_totalsafety').update({ status: para }).eq('id', vendaId).eq('status', de).select('id')
   falha(error, 'Não foi possível mudar o status da venda.')
   if (!data?.length) return false
-  await supabase.from('venda_totalsafety_historico').insert({ venda_id: vendaId, de, para, autor, user_id: userId })
+  const { error: e2 } = await supabase.from('venda_totalsafety_historico').insert({ venda_id: vendaId, de, para, autor, user_id: userId })
+  falha(e2, `O status mudou para "${para}", mas não foi possível registrar na auditoria.`)
   return true
 }
 
@@ -192,69 +193,17 @@ export async function cadastrarEmpresa(d: NovaEmpresa): Promise<Empresa> {
 
 // ---------------------------------------------------------------- entregáveis
 /**
- * Entregáveis da empresa lidos direto do banco. (O getDeliverablesByCompany do sistema usa um cache "janelado"
- * da sessão e pode não trazer todos — aqui precisamos da lista completa para não duplicar nem sobrescrever.)
+ * Entregáveis da empresa pela função do sistema (getDeliverablesByCompany): mesmo formato dos cartões, para
+ * usar as mesmas regras de status/validade (utils/deliverableTiming.js).
  */
 export async function entregaveisDaEmpresa(companyId: string): Promise<Entregavel[]> {
-  const { data, error } = await supabase
-    .from('deliverables')
-    .select('id, title, type, status, due_date, data_emissao, validity_date, delivered_date')
-    .eq('company_id', companyId)
-    .order('title')
-  falha(error, 'Não foi possível carregar os entregáveis da empresa.')
-  return (data ?? []).map((d) => ({
-    id: d.id,
-    title: d.title,
-    type: d.type,
-    status: d.status,
-    dueDate: d.due_date,
-    dataEmissao: d.data_emissao,
-    validityDate: d.validity_date,
-    deliveredDate: d.delivered_date,
-  }))
+  return (await getDeliverablesByCompany(companyId)) ?? []
 }
 
 export async function entregaveisDaVenda(vendaId: string): Promise<string[]> {
   const { data, error } = await supabase.from('venda_totalsafety_entregaveis').select('deliverable_id').eq('venda_id', vendaId)
   falha(error, 'Não foi possível carregar os entregáveis da venda.')
   return (data ?? []).map((x) => x.deliverable_id as string)
-}
-
-/**
- * Gera os entregáveis da venda na empresa. NUNCA altera um entregável que já existe: o addDeliverable do
- * sistema, ao achar o mesmo título na empresa, ATUALIZA o registro (zerando datas) — por isso a lista atual
- * é lida do banco na hora e os que já existem só são ligados à venda.
- */
-export async function gerarEntregaveis(
-  vendaId: string,
-  companyId: string,
-  itens: { title: string; type: string; status: string }[],
-): Promise<{ criados: number; ligados: number; falhas: string[] }> {
-  const { data: atuais, error } = await supabase.from('deliverables').select('id, title').eq('company_id', companyId)
-  falha(error, 'Não foi possível conferir os entregáveis da empresa.')
-  const porTitulo = new Map((atuais ?? []).map((d) => [d.title as string, d.id as string]))
-  const falhas: string[] = []
-  const ids: string[] = []
-  let criados = 0
-  for (const it of itens) {
-    const existente = porTitulo.get(it.title)
-    if (existente) {
-      ids.push(existente) // já existe: só liga à venda, sem mexer no registro
-      continue
-    }
-    const d = await addDeliverable({ companyId, title: it.title, type: it.type, status: it.status })
-    if (d?.id) {
-      ids.push(d.id)
-      criados++
-    } else falhas.push(it.title)
-  }
-  if (ids.length) {
-    const { error } = await supabase
-      .from('venda_totalsafety_entregaveis')
-      .upsert(ids.map((deliverable_id) => ({ venda_id: vendaId, deliverable_id })), { onConflict: 'venda_id,deliverable_id' })
-    if (error) throw new Error('Os entregáveis foram criados, mas não foi possível ligá-los à venda.')
-  }
-  return { criados, ligados: ids.length - criados, falhas }
 }
 
 /** Liga entregáveis (já existentes ou recém-cadastrados) à venda, sem alterar nada neles. */
@@ -266,11 +215,26 @@ export async function ligarEntregaveis(vendaId: string, ids: string[]) {
   falha(error, 'Não foi possível ligar os entregáveis à venda.')
 }
 
-// ---------------------------------------------------------------- mini ClickUp: comentários, anexos, histórico
-export async function comentarios(vendaId: string): Promise<Comentario[]> {
-  const { data, error } = await supabase.from('venda_totalsafety_comentarios').select('*').eq('venda_id', vendaId).order('created_at')
+// ---------------------------------------------------------------- mini ClickUp: comentários, anexos, auditoria
+/** Comentários por página. */
+export const COMENTARIOS_POR_PAGINA = 20
+
+/**
+ * Uma página de comentários, do mais novo para o mais antigo. Pede um a mais para saber se há outra página
+ * (sem contar a tabela toda).
+ */
+export async function comentarios(vendaId: string, pagina = 0): Promise<{ itens: Comentario[]; temMais: boolean }> {
+  const de = pagina * COMENTARIOS_POR_PAGINA
+  const { data, error } = await supabase
+    .from('venda_totalsafety_comentarios')
+    .select('*')
+    .eq('venda_id', vendaId)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(de, de + COMENTARIOS_POR_PAGINA)
   falha(error, 'Não foi possível carregar os comentários.')
-  return (data ?? []) as Comentario[]
+  const linhas = (data ?? []) as Comentario[]
+  return { itens: linhas.slice(0, COMENTARIOS_POR_PAGINA), temMais: linhas.length > COMENTARIOS_POR_PAGINA }
 }
 
 export async function comentar(vendaId: string, texto: string, autor: string, userId: string) {
@@ -298,6 +262,6 @@ export const urlArquivo = (caminho: string): string => getDocumentUrl(caminho)
 
 export async function historico(vendaId: string): Promise<Historico[]> {
   const { data, error } = await supabase.from('venda_totalsafety_historico').select('*').eq('venda_id', vendaId).order('created_at')
-  falha(error, 'Não foi possível carregar o histórico.')
+  falha(error, 'Não foi possível carregar a auditoria.')
   return (data ?? []) as Historico[]
 }
