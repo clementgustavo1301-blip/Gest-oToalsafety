@@ -52,7 +52,8 @@ function normalizeText(value) {
 
 // onlyIds / onAdded (opcionais): usados pela aba Venda Totalsafety para mostrar só os entregáveis da venda
 // e ligar à venda os cadastrados aqui. Sem eles, o comportamento é o de sempre.
-const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = null }) => {
+// onOpenFile (opcional): abre o arquivo do entregável na própria tela (aba Venda Totalsafety); sem ela, abre em aba nova.
+const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = null, onOpenFile = null }) => {
   const initialSnap = useMemo(() => getCachedSnapshot(companyId), [companyId]);
   const [filterType, setFilterType] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
@@ -1059,7 +1060,11 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
                   {d.fileName ? (
                     <button
                       type="button"
-                      onClick={(e) => { e.preventDefault(); window.open(getDocumentUrl(d.fileName), '_blank'); }}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (onOpenFile) onOpenFile(getDocumentUrl(d.fileName), d.title);
+                        else window.open(getDocumentUrl(d.fileName), '_blank');
+                      }}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center',
                         padding: '0.625rem', borderRadius: 'var(--radius-md)',
@@ -1068,7 +1073,7 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
                         transition: 'var(--transition)', cursor: 'pointer', width: '100%', whiteSpace: 'nowrap'
                       }}
                     >
-                      <Download size={14} /> Baixar
+                      <Download size={14} /> {onOpenFile ? 'Visualizar' : 'Baixar'}
                     </button>
                   ) : (
                     <label

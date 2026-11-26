@@ -10,6 +10,11 @@ Aba **Venda Totalsafety** (`/vendas-totalsafety`, menu para SST, Diretoria/Admin
 4. **Integração SGG** — a própria aba Integração, aberta dentro da venda.
 5. **Acompanhamento ("mini ClickUp")** — separado em: **Entregáveis** (progresso "N de M concluídos", cada um com a etiqueta de status dos cartões do sistema — `STATUS_CONFIG` exportado do `DeliverablesViewer` — e a validade; a gestão fica no passo 2), contrato com o aviso de renovação, **Comentários** da equipe (20 por vez, mais novos primeiro, "Carregar mais comentários"), **Anexos** (os do card + enviados) e **Auditoria** (mudanças de status da venda: quem e quando). Comentário e auditoria não se misturam.
 
+## Ver PDF dentro da tela
+Contrato, anexos enviados e o arquivo dos cartões de entregável (botão **Visualizar**, só dentro da venda) abrem numa janela na própria tela, com o leitor de PDF do navegador (páginas, zoom, baixar, imprimir); imagens também. Outros tipos e o botão "Abrir em nova aba" abrem fora. Fecha com Esc ou no X.
+Os **anexos do ClickUp** continuam abrindo em aba nova: o link do ClickUp exige login lá e o ClickUp bloqueia exibição dentro de outro site.
+Código: `src/vendas/VisualizadorArquivo.tsx` (janela, com as classes `modal-*` do sistema) e `src/vendas/visualizador.ts`; no `DeliverablesViewer`, prop opcional `onOpenFile` (sem ela o cartão continua com "Baixar" em aba nova, como no resto do sistema).
+
 ## Status da venda (é um contrato — não tem "Concluído")
 - **Aguardando iniciar** — como chega do ClickUp, sem nenhuma ação na tela.
 - **Em andamento** — automático na primeira ação: ligar/cadastrar empresa, contrato, entregável (cadastrar, ligar ou mudar nos cartões), agendamento, comentário ou anexo.
@@ -64,11 +69,12 @@ Banco local no Docker com uma cópia do backup — feito em 2026-11-25 em `C:\Ge
 - `clickup-webhook.test.js` — leitura do card, filtro ganho + TOTALSAFETY, chave opcional, gravação sem duplicar e sem mexer em status/empresa/contrato;
 - `clickup-importar.test.js` — link → id, leitura do card (só GET, token), login/acesso, card que não é venda (422);
 - `api.test.ts` — status e auditoria (mudança concorrente, falha da auditoria), renovação (limites de 60 dias), contrato pelas funções do sistema, importação, paginação dos comentários por cursor, vínculo de entregáveis sem duplicar;
-- `situacao.test.ts` — a etiqueta do Acompanhamento igual à dos cartões do sistema.
+- `situacao.test.ts` — a etiqueta do Acompanhamento igual à dos cartões do sistema;
+- `visualizador.test.ts` — o que abre na janela (PDF, imagem) e o que vai para aba nova.
 Supabase, storageService e ClickUp são simulados; os dados de card são fictícios (o repositório é público).
 
 Banco: `supabase/tests/venda_totalsafety_rls.sql` (só local, transação desfeita) confere RLS e permissões — quem tem acesso vê e muda o status, não edita dados do ClickUp, não apaga/trunca, não comenta em nome de outro; quem não tem acesso não vê nada; anônimo não lê nem chama a função de acesso. E `supabase db advisors --local` sem avisos de segurança nos objetos da feature.
 
 ## Código
 `src/vendas/` (por feature): `VendasPage.tsx` (lista + rotas), `VendaDetalhe.tsx` (passos e acompanhamento), `api.ts` (Supabase + funções do sistema), `situacao.ts` (etiqueta do entregável pelas regras do sistema), `tipos.ts`, `formato.ts`, `vendas.css` (preso em `.vendas`, cores do tema).
-Fora da pasta: rota em `src/App.jsx`, item de menu em `src/components/Sidebar.jsx` tipos mínimos `src/services/storageService.d.ts`, `src/context/AuthContext.d.ts`, `src/data/deliverables.d.ts`, `src/utils/deliverableTiming.d.ts`, `src/components/DeliverablesViewer.d.ts`, `TrainingCalendar.d.ts`, `AddContractModal.d.ts` (padrão do `schedulePdfGenerator.d.ts`; não mudam o JavaScript). Mudanças pequenas em arquivos do sistema, todas opcionais (sem elas o comportamento é o de sempre): `DeliverablesViewer` (`onlyIds`, `onAdded`, exporta `STATUS_CONFIG`), `AddContractModal` (`initial`), `storageService` (`updateContract` aceita início/fim; entregáveis e treinamentos lidos em páginas de 1000 — corrige o corte do Supabase em 1000 linhas).
+Fora da pasta: rota em `src/App.jsx`, item de menu em `src/components/Sidebar.jsx` tipos mínimos `src/services/storageService.d.ts`, `src/context/AuthContext.d.ts`, `src/data/deliverables.d.ts`, `src/utils/deliverableTiming.d.ts`, `src/components/DeliverablesViewer.d.ts`, `TrainingCalendar.d.ts`, `AddContractModal.d.ts` (padrão do `schedulePdfGenerator.d.ts`; não mudam o JavaScript). Mudanças pequenas em arquivos do sistema, todas opcionais (sem elas o comportamento é o de sempre): `DeliverablesViewer` (`onlyIds`, `onAdded`, `onOpenFile`, exporta `STATUS_CONFIG`), `AddContractModal` (`initial`), `storageService` (`updateContract` aceita início/fim; entregáveis e treinamentos lidos em páginas de 1000 — corrige o corte do Supabase em 1000 linhas).

@@ -9,6 +9,8 @@ export interface DeliverablesViewerProps {
   onlyIds?: string[] | null;
   /** chamado com os entregáveis cadastrados pelo formulário "Registrar Entregável" */
   onAdded?: ((criados: EntregavelSistema[]) => void | Promise<void>) | null;
+  /** abre o arquivo do entregável na própria tela em vez de aba nova */
+  onOpenFile?: ((url: string, titulo: string) => void) | null;
 }
 
 /** Etiquetas de status dos cartões (rótulo, ícone e cores). */

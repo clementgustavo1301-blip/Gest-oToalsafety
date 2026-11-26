@@ -38,6 +38,8 @@ import {
 } from './api'
 import { Descricao } from './Descricao'
 import { situacao } from './situacao'
+import { useVisualizador } from './visualizador'
+import { VisualizadorProvider } from './VisualizadorArquivo'
 import { classeStatus, dataBr, dataHora, moeda, tamanho } from './formato'
 import type { Venda } from './tipos'
 
@@ -90,7 +92,7 @@ export function VendaDetalhe({ id }: { id: string }) {
     )
 
   return (
-    <>
+    <VisualizadorProvider>
       <header className="vendas-topo">
         <div>
           <button className="btn btn-secondary vendas-voltar" onClick={() => navigate('/vendas-totalsafety')}>
@@ -119,7 +121,7 @@ export function VendaDetalhe({ id }: { id: string }) {
       {passo === 'acompanhamento' && <Acompanhamento v={v} irPara={setPasso} />}
 
       <DadosVenda v={v} />
-    </>
+    </VisualizadorProvider>
   )
 }
 
@@ -305,6 +307,7 @@ function PassoEmpresa({ v }: { v: Venda }) {
 function ContratoVenda({ v }: { v: Venda }) {
   const qc = useQueryClient()
   const iniciar = useIniciar(v)
+  const abrir = useVisualizador()
   const c = v.contrato
   const [modal, setModal] = useState(false)
   const [editando, setEditando] = useState(false)
@@ -364,9 +367,9 @@ function ContratoVenda({ v }: { v: Venda }) {
             {c.file_path && (
               <div>
                 <span className="text-subtitle">Arquivo</span>
-                <a href={urlArquivo(c.file_path)} target="_blank" rel="noreferrer">
-                  abrir contrato <ExternalLink size={12} />
-                </a>
+                <button className="vendas-link" onClick={() => abrir({ url: urlArquivo(c.file_path!), nome: `Contrato ${c.contract_number}.${c.file_path!.split('.').pop()}` })}>
+                  ver contrato <FileText size={12} />
+                </button>
               </div>
             )}
           </div>
@@ -470,6 +473,7 @@ function PassoEntregaveis({ v }: { v: Venda }) {
   const daVenda = useQuery({ queryKey: ['venda-entregaveis', v.id], queryFn: () => entregaveisDaVenda(v.id) })
   const [marcados, setMarcados] = useState<string[]>([])
   const iniciar = useIniciar(v)
+  const abrir = useVisualizador()
   const atualizar = () => {
     void iniciar()
     qc.invalidateQueries({ queryKey: ['entregaveis', v.company_id] })
@@ -507,6 +511,7 @@ function PassoEntregaveis({ v }: { v: Venda }) {
             atualizar()
           }}
           onUpdate={atualizar}
+          onOpenFile={(url, titulo) => abrir({ url, nome: `${titulo}.${url.split('?')[0].split('.').pop()}` })}
         />
       </section>
       {existentes.length > 0 && (
@@ -567,6 +572,7 @@ function Acompanhamento({ v, irPara }: { v: Venda; irPara: (p: Passo) => void })
   const qc = useQueryClient()
   const { autor, userId } = useAutor()
   const iniciar = useIniciar(v)
+  const abrir = useVisualizador()
   // comentários em páginas (mais novos primeiro); 'Carregar mais' busca a próxima
   const coms = useInfiniteQuery({
     queryKey: ['comentarios', v.id],
@@ -699,17 +705,18 @@ function Acompanhamento({ v, irPara }: { v: Venda; irPara: (p: Passo) => void })
           <ul className="vendas-anexos">
             {v.anexos_clickup.map((a) => (
               <li key={a.id}>
-                <a href={a.url ?? v.clickup_url ?? '#'} target="_blank" rel="noreferrer" title={a.url ? undefined : 'Abrir no card do ClickUp'}>
-                  {a.nome}
+                {/* do ClickUp: exige login lá e não pode ser exibido dentro do sistema → aba nova */}
+                <a href={a.url ?? v.clickup_url ?? '#'} target="_blank" rel="noreferrer" title="Abre no ClickUp (pede login no ClickUp)">
+                  {a.nome} <ExternalLink size={11} />
                 </a>
                 <span className="text-subtitle">ClickUp · {tamanho(a.tamanho)}</span>
               </li>
             ))}
             {(arqs.data ?? []).map((a) => (
               <li key={a.id}>
-                <a href={urlArquivo(a.caminho)} target="_blank" rel="noreferrer">
+                <button className="vendas-link" onClick={() => abrir({ url: urlArquivo(a.caminho), nome: a.nome })}>
                   {a.nome}
-                </a>
+                </button>
                 <span className="text-subtitle">
                   {a.autor} · {dataHora(a.created_at)} · {tamanho(a.tamanho)}
                 </span>
