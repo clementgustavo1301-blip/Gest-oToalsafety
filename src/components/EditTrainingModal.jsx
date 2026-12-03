@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Calendar, Edit2 } from 'lucide-react';
 import { getCompanies, updateTraining, getProfiles, getGroups } from '../services/storageService';
+import { ACTIVITY_TYPES, getActivityTypeMeta, resolveActivityType, stripActivityTypeTag } from '../utils/activityTypes';
 
 const EditTrainingModal = ({ training, onClose, onSave }) => {
   const [selectedCompanyId, setSelectedCompanyId] = useState(training.companyId || '');
@@ -10,6 +11,7 @@ const EditTrainingModal = ({ training, onClose, onSave }) => {
   const [groups, setGroups] = useState([]);
   
   const [title, setTitle] = useState(training.title || '');
+  const [activityType, setActivityType] = useState(resolveActivityType(training) || 'treinamento');
   const [date, setDate] = useState(training.date || '');
   const [time, setTime] = useState(training.time || '');
   const [instructor, setInstructor] = useState(training.instructor || '');
@@ -22,7 +24,15 @@ const EditTrainingModal = ({ training, onClose, onSave }) => {
     return { cleaned: desc, resp2: '' };
   };
 
-  const parsedDesc = parseSecondaryResponsible((training.description || '').replace('[NO_TRAVEL]', '').replace('[SHARED_TRIP]', '').trim());
+  const parsedDesc = parseSecondaryResponsible(
+    stripActivityTypeTag(
+      (training.description || '')
+        .replace(/\[NO_TRAVEL\]/g, '')
+        .replace(/\[SHARED_TRIP\]/g, '')
+        .replace(/\[EXTERNAL_COMPANY:[^\]]+\]/g, '')
+        .trim()
+    )
+  );
   const [description, setDescription] = useState(parsedDesc.cleaned);
   const [hasTravel, setHasTravel] = useState(!(training.description || '').includes('[NO_TRAVEL]'));
   const [responsibleId, setResponsibleId] = useState(training.responsibleId || '');
@@ -96,6 +106,7 @@ const EditTrainingModal = ({ training, onClose, onSave }) => {
         isExternal: isExternalDemand,
         externalCompanyName: isExternalDemand ? externalCompanyName.trim() : null,
         demandType: isExternalDemand ? 'externa' : 'totalsafety',
+        activityType,
       };
 
       await updateTraining(training.id, updatedData);
@@ -210,6 +221,25 @@ const EditTrainingModal = ({ training, onClose, onSave }) => {
                 </div>
               )}
 
+              {/* Tipo de Agendamento */}
+              <div>
+                <label className="modal-label" htmlFor="edit-activity-type">Tipo de Agendamento</label>
+                <select
+                  id="edit-activity-type"
+                  value={activityType}
+                  onChange={(e) => setActivityType(e.target.value)}
+                  className="modal-input"
+                  disabled={saving}
+                  style={{ fontWeight: '600' }}
+                >
+                  {ACTIVITY_TYPES.map((typeOption) => (
+                    <option key={typeOption.id} value={typeOption.id}>
+                      {typeOption.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Company Selection or External Company Input */}
               {isExternalDemand ? (
                 <div>
@@ -269,14 +299,16 @@ const EditTrainingModal = ({ training, onClose, onSave }) => {
               
               {/* Title */}
               <div>
-                <label className="modal-label" htmlFor="edit-title">Nome do Treinamento</label>
+                <label className="modal-label" htmlFor="edit-title">
+                  {activityType === 'treinamento' ? 'Nome do Treinamento' : 'Título / Assunto do Agendamento'}
+                </label>
                 <input
                   id="edit-title"
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   className="modal-input"
-                  placeholder="Ex: NR-35 Trabalho em Altura"
+                  placeholder={getActivityTypeMeta(activityType)?.placeholder || 'Ex: NR-35 Trabalho em Altura'}
                   required
                   disabled={saving || training.deliverableId} // Disallow changing title if linked to a deliverable
                   title={training.deliverableId ? "Não é possível alterar o nome de um treinamento vinculado a uma pendência" : ""}

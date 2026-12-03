@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Calendar, AlertCircle, Building2, CheckCircle2 } from 'lucide-react';
 import { getDeliverablesByCompany, getCompanies, getProfiles, getGroups } from '../services/storageService';
 import { supabase } from '../lib/supabase';
+import { ACTIVITY_TYPES, getActivityTypeMeta } from '../utils/activityTypes';
 
 const AddTrainingModal = ({ defaultDate, companyId, onClose, onSave }) => {
   const [selectedCompanyId, setSelectedCompanyId] = useState(companyId || '');
@@ -23,6 +24,7 @@ const AddTrainingModal = ({ defaultDate, companyId, onClose, onSave }) => {
   const [repeatCount, setRepeatCount] = useState(4);
 
   const [customTitle, setCustomTitle] = useState('');
+  const [activityType, setActivityType] = useState('treinamento');
   const [isStandalone, setIsStandalone] = useState(false);
   // Padrão amigável: quase todo treinamento externo envolve deslocamento
   const [hasTravel, setHasTravel] = useState(true);
@@ -120,7 +122,11 @@ const AddTrainingModal = ({ defaultDate, companyId, onClose, onSave }) => {
     }
 
     if ((isStandalone || isExternalDemand) && !customTitle.trim()) {
-      setValidationError('Por favor, digite o Nome do Treinamento.');
+      setValidationError(
+        activityType === 'treinamento'
+          ? 'Por favor, digite o Nome do Treinamento.'
+          : 'Por favor, digite o Título do Agendamento.'
+      );
       if (modalBodyRef.current) modalBodyRef.current.scrollTop = 120;
       return;
     }
@@ -202,6 +208,7 @@ const AddTrainingModal = ({ defaultDate, companyId, onClose, onSave }) => {
         isExternal: isExternalDemand,
         externalCompanyName: isExternalDemand ? externalCompanyName.trim() : null,
         demandType: isExternalDemand ? 'externa' : 'totalsafety',
+        activityType,
       };
 
       const itemsToSave = [];
@@ -394,6 +401,34 @@ const AddTrainingModal = ({ defaultDate, companyId, onClose, onSave }) => {
                 </div>
               )}
 
+              {/* Seletor do Tipo de Agendamento */}
+              <div>
+                <label className="modal-label" htmlFor="training-activity-type" style={{ fontWeight: '700', fontSize: '0.8125rem' }}>
+                  Tipo de Agendamento <span style={{ color: 'var(--danger)' }}>*</span>
+                </label>
+                <select
+                  id="training-activity-type"
+                  value={activityType}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    setActivityType(nextType);
+                    if (nextType !== 'treinamento') {
+                      setIsStandalone(true);
+                    }
+                    if (validationError) setValidationError('');
+                  }}
+                  className="modal-input"
+                  style={{ marginTop: '0.25rem', fontWeight: '600' }}
+                  disabled={saving}
+                >
+                  {ACTIVITY_TYPES.map((typeOption) => (
+                    <option key={typeOption.id} value={typeOption.id}>
+                      {typeOption.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Se for Demanda Externa */}
               {isExternalDemand ? (
                 <div style={{ animation: 'fadeIn 0.2s ease' }}>
@@ -579,7 +614,7 @@ const AddTrainingModal = ({ defaultDate, companyId, onClose, onSave }) => {
               ) : (
                 <div>
                   <label className="modal-label" htmlFor="training-custom" style={{ fontWeight: '700', fontSize: '0.8125rem' }}>
-                    Nome do Treinamento <span style={{ color: 'var(--danger)' }}>*</span>
+                    {activityType === 'treinamento' ? 'Nome do Treinamento' : 'Título / Assunto do Agendamento'} <span style={{ color: 'var(--danger)' }}>*</span>
                   </label>
                   <input
                     id="training-custom"
@@ -590,7 +625,7 @@ const AddTrainingModal = ({ defaultDate, companyId, onClose, onSave }) => {
                       if (validationError) setValidationError('');
                     }}
                     className="modal-input"
-                    placeholder="Ex: NR-35 Trabalho em Altura / Brigada de Incêndio"
+                    placeholder={getActivityTypeMeta(activityType)?.placeholder || 'Ex: NR-35 Trabalho em Altura'}
                     style={{
                       border: validationError && !customTitle.trim() ? '2px solid var(--danger)' : undefined,
                       fontWeight: '600'

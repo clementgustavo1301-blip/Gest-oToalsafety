@@ -11,6 +11,7 @@ import AddTrainingModal from '../components/AddTrainingModal';
 import EditTrainingModal from '../components/EditTrainingModal';
 import ReportGeneratorModal from '../components/ReportGeneratorModal';
 import ScheduleModal from '../components/ScheduleModal';
+import { ACTIVITY_TYPES, getActivityTypeMeta, resolveActivityType, stripActivityTypeTag } from '../utils/activityTypes';
 
 const getPeriod = (timeStr) => {
   if (!timeStr) return 'manha';
@@ -45,6 +46,7 @@ const CalendarView = () => {
   const [generatingReportFor, setGeneratingReportFor] = useState(null);
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterRegion, setFilterRegion] = useState('all');
+  const [filterActivityType, setFilterActivityType] = useState('all');
   
   const [calendarScope, setCalendarScope] = useState('geral');
   const [calendarCompanyId, setCalendarCompanyId] = useState('');
@@ -137,12 +139,14 @@ const CalendarView = () => {
 
   const cleanDescription = (desc) => {
     if (!desc) return '';
-    return desc
-      .replace(/\[NO_TRAVEL\]/g, '')
-      .replace(/\[SHARED_TRIP\]/g, '')
-      .replace(/\[RESP2_ID:[^\]]+\]/g, '')
-      .replace(/\[EXTERNAL_COMPANY:[^\]]+\]/g, '')
-      .trim();
+    return stripActivityTypeTag(
+      desc
+        .replace(/\[NO_TRAVEL\]/g, '')
+        .replace(/\[SHARED_TRIP\]/g, '')
+        .replace(/\[RESP2_ID:[^\]]+\]/g, '')
+        .replace(/\[EXTERNAL_COMPANY:[^\]]+\]/g, '')
+        .trim()
+    );
   };
   const getSecondaryResponsible = (desc) => {
     if (!desc) return null;
@@ -161,6 +165,7 @@ const CalendarView = () => {
     const isExt = t.isExternal || t.demandType === 'externa' || (t.description && t.description.includes('[EXTERNAL_COMPANY:'));
     const matchStatus = filterStatus === 'all' || t.status === filterStatus;
     const matchRegion = filterRegion === 'all' || (isExt ? true : getCompanyRegion(t.companyId) === filterRegion);
+    const matchActivityType = filterActivityType === 'all' || resolveActivityType(t) === filterActivityType;
     const matchScope = calendarScope === 'geral' 
       ? true 
       : calendarScope === 'totalsafety'
@@ -174,7 +179,7 @@ const CalendarView = () => {
       : calendarScope === 'externas'
       ? isExt
       : true;
-    return matchStatus && matchRegion && matchScope;
+    return matchStatus && matchRegion && matchActivityType && matchScope;
   });
 
   const rows = [];
@@ -509,6 +514,7 @@ const CalendarView = () => {
 
   const renderEventCard = (event, periodLabel, periodColor, PeriodIcon) => {
     const sc = STATUS_CONFIG[event.status] || STATUS_CONFIG.agendado;
+    const activityMeta = getActivityTypeMeta(resolveActivityType(event));
     const isExt = event.isExternal || event.demandType === 'externa' || (event.description && event.description.includes('[EXTERNAL_COMPANY:'));
     let extName = event.externalCompanyName;
     if (!extName && event.description) {
@@ -536,6 +542,14 @@ const CalendarView = () => {
           }}>
             <PeriodIcon size={11} /> {periodLabel}
           </span>
+          {activityMeta && (
+            <span style={{
+              fontSize: '0.6875rem', padding: '0.1rem 0.45rem', borderRadius: '1rem',
+              backgroundColor: activityMeta.bg, color: activityMeta.color, border: `1px solid ${activityMeta.border}`, fontWeight: '700'
+            }}>
+              {activityMeta.label}
+            </span>
+          )}
           {isExt && (
             <span style={{
               fontSize: '0.6875rem', padding: '0.1rem 0.45rem', borderRadius: '1rem',
@@ -914,6 +928,25 @@ const CalendarView = () => {
                 <option value="all">Todas Regiões</option>
                 <option value="Natal">Natal</option>
                 <option value="Mossoró">Mossoró</option>
+              </select>
+
+              <select
+                value={filterActivityType}
+                onChange={(e) => setFilterActivityType(e.target.value)}
+                style={{
+                  padding: '0.28rem 0.5rem', borderRadius: 'var(--radius-md)',
+                  border: '1px solid var(--border)', fontSize: '0.75rem',
+                  backgroundColor: 'var(--surface)', color: 'var(--text-primary)',
+                  fontFamily: 'inherit', cursor: 'pointer', maxWidth: '210px'
+                }}
+                title="Filtrar por tipo de agendamento"
+              >
+                <option value="all">Todos os Tipos</option>
+                {ACTIVITY_TYPES.map((typeOption) => (
+                  <option key={typeOption.id} value={typeOption.id}>
+                    {typeOption.label}
+                  </option>
+                ))}
               </select>
 
               {calendarScope === 'empresa' && (

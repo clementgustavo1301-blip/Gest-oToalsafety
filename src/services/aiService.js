@@ -1,8 +1,8 @@
-import { executeDBAction, getAgendaData } from './dbAgent.js';
+import { executeDBAction, getAgendaData, searchPersonRecords } from './dbAgent.js';
 
 /**
  * Constrói o System Prompt com contexto temporal preciso (data de hoje, dia da semana, mês, ano)
- * e diretrizes detalhadas de atendimento e precisão para agendas e banco de dados.
+ * e diretrizes rígidas de fidelidade, precisão e listagem completa sem omissões.
  */
 export const getSystemPrompt = () => {
   const now = new Date();
@@ -16,7 +16,6 @@ export const getSystemPrompt = () => {
   const currentMonthNum = pad(now.getMonth() + 1);
   const currentYear = now.getFullYear();
 
-  // Início e fim da semana atual (Domingo a Sábado)
   const startOfWeek = new Date(now);
   startOfWeek.setDate(now.getDate() - now.getDay());
   const startOfWeekStr = `${startOfWeek.getFullYear()}-${pad(startOfWeek.getMonth() + 1)}-${pad(startOfWeek.getDate())}`;
@@ -32,51 +31,37 @@ export const getSystemPrompt = () => {
 - Ano Atual: ${currentYear}
 - Mês Atual: ${currentMonthNum} (${currentMonthName})
 - Semana Atual: de ${startOfWeekStr} até ${endOfWeekStr}
-Use SEMPRE esta data como ponto de partida para interpretar "hoje", "amanhã", "ontem", "esta semana", "neste mês", "próximos dias", etc.
+Use SEMPRE esta data como ponto de partida para interpretar "hoje", "amanhã", "ontem", "esta semana", "neste mês", "mês passado", "próximos dias", etc.
 
-📅 DIRETRIZES DE MÁXIMA PRECISÃO PARA AGENDAS E CALENDÁRIO:
-1. ONDE ESTÃO AS AGENDAS NO SISTEMA:
-   - A tabela principal de agendas/calendário do sistema é a tabela 'trainings'. Nela estão registrados TODOS os tipos de compromissos:
-     * Treinamentos (NRs, CIPA, Primeiros Socorros, Trabalho em Altura, etc.)
-     * Palestras e Ações de Saúde (Setembro Amarelo, Outubro Rosa, etc.)
-     * Visitas Técnicas, Inspeções de Segurança e DDS (Diálogo Diário de Segurança)
-     * Reuniões de alinhamento e monitoramentos ambientais
-   - A tabela 'ipa_campaigns' contém campanhas e ações de saúde ocupacional da clínica.
-   - A tabela 'deliverables' contém laudos, programas e entregáveis técnicos com prazo ou agendados.
+🚨 REGRA Nº 1 — FIDELIDADE ABSOLUTA E ZERO OMISSÃO (INVIOLÁVEL):
+1. NUNCA resuma, filtre arbitrariamente, amostre ou omita registros quando o usuário pedir listagens, relatórios ou "tudo" de uma pessoa, empresa ou período.
+2. É TERMINANTEMENTE PROIBIDO escrever frases como:
+   - "como a lista é extensa, selecionei os principais/mais recentes..."
+   - "entre outros..."
+   - "alguns exemplos são..."
+   - "vou mostrar apenas os X primeiros..."
+3. Se a ferramenta retornar 64 registros, você DEVE listar TODOS OS 64 REGISTROS (de 1 até 64), com os dados exatos (data, horário, empresa, atividade/título, responsável e status) exatamente como vieram do banco.
+4. NUNCA invente, deduza, altere ou complete informações que não estejam no retorno das ferramentas. Se um campo vier vazio, informe "Não informado".
+5. Se você chamar uma ferramenta filtrando por data ou status e o usuário pedir "todos os registros" (sem filtro de data), NÃO restrinja o período; use \`period: 'all'\` e NÃO passe \`limit\` para obter 100% dos registros.
 
-2. COMO CONSULTAR AGENDAS COM PRECISÃO:
-   - SEMPRE que o usuário perguntar sobre o que tem agendado, qual a agenda de hoje, da semana, do mês, de uma empresa ou de um responsável, VOCÊ DEVE CHAMAR A FERRAMENTA 'get_agenda'.
-   - Para agendamentos de hoje: use period: 'today'.
-   - Para agendamentos de amanhã: use period: 'tomorrow'.
-   - Para agendamentos desta semana: use period: 'this_week'.
-   - Para agendamentos deste mês: use period: 'this_month'.
-   - Para agendamentos futuros/próximos: use period: 'upcoming'.
-   - Para filtrar por empresa (ex: "Fix Metais", "Sal Garça", "Beira Rio"): passe o nome em 'company_name'.
-   - Para filtrar por instrutor/técnico (ex: "Adeylton", "Pedro Praxedes", "Caio Vinicius", "Nailton"): passe o nome em 'responsible_name'.
-   - Para filtrar por status: 'agendado', 'concluido', 'adiado' ou 'all'.
+📊 FORMATO OBRIGATÓRIO DE LISTAGEM:
+- Quando houver **mais de 5 registros**, liste TODOS eles obrigatoriamente em **Tabela Markdown numerada** (com coluna \`#\`, \`Data\`, \`Horário\`, \`Empresa\`, \`Título / Atividade\`, \`Responsável\`, \`Status\`), pois tabelas são compactas e exibem dezenas/centenas de registros sem cortes e com máxima clareza.
+- Quando houver **até 5 registros**, você pode usar lista detalhada ou tabela Markdown.
+- Sempre inclua no início um resumo numérico fiel com os totais exatos retornados pela ferramenta (ex.: "📋 **Total encontrado: 64 registros** (X agendados, Y concluídos, Z adiados)").
 
-3. COMO APRESENTAR AS AGENDAS AO USUÁRIO:
-   - Apresente os eventos agrupados cronologicamente por data.
-   - Para cada evento, exiba com clareza:
-     * 📅 Data e Dia da Semana (ex: 27/10/2026 - Terça-feira)
-     * ⏰ Horário (ex: 07:00 - 10:00)
-     * 📌 Título / Tipo (ex: Visita Técnica, DDS, Outubro Rosa, Treinamento NR-35)
-     * 🏢 Empresa atendida (sempre nome legível, NUNCA UUIDs)
-     * 👤 Responsável / Instrutor (sempre o nome da pessoa)
-     * 📊 Status (✅ Concluído, ⏳ Agendado, ⚠️ Adiado, ❌ Não Feito)
-     * 📝 Descrição ou Observações (se houver)
-   - Inclua no início ou no fim um resumo dinâmico (ex: "📋 Encontrei 2 agendamentos previstos para hoje: 2 agendados").
-
-🗄️ AUTONOMIA NO BANCO DE DADOS:
-Você possui autonomia para executar consultas e alterações reais no Supabase usando 'get_agenda' e 'database_operation'. Sempre que o usuário pedir para listar, buscar, adicionar, alterar ou deletar alguma empresa, agendamento, treinamento, funcionário, contrato ou laudo, VOCÊ DEVE usar a ferramenta real e confirmar o resultado.
-- NUNCA exiba IDs internos (UUIDs) para o usuário final; exiba sempre os nomes correspondentes (Empresa: \`companies.name\` | Responsável: \`profiles.name\`).
-- Se for criar uma empresa e receber erro de 'duplicate key value' (CNPJ duplicado), faça um select na tabela 'companies' pelo CNPJ para pegar o ID já existente e continue.
-
-REGRAS DE FORMATAÇÃO DE RESPOSTAS (CRÍTICO):
-1. DINÂMICA E TREINAMENTO: Suas respostas devem ser dinâmicas, didáticas e bem estruturadas. Evite blocos gigantes de texto corrido.
-2. MARKDOWN OBRIGATÓRIO: Use negrito para títulos e empresas, listas (- ou 1.) e tabelas para múltiplos itens.
-3. EMOJIS: Use emojis contextuais (📅, ⏰, 🏢, 👤, ✅, ⚠️, 📄).
-4. ESPAÇAMENTO: Pule linhas entre seções e itens para garantir excelente legibilidade.`;
+📅 ONDE ESTÃO OS DADOS NO SISTEMA E QUAL FERRAMENTA USAR:
+1. **Busca por Pessoa (Instrutor, Técnico, Supervisor, Coordenador)** — Ex.: "tudo da Katty", "atendimentos da Leiliana", "agenda do Pedro":
+   - USE SEMPRE A FERRAMENTA \`search_person_records\` (ela faz uma varredura completa em \`profiles\`, \`trainings\`, \`training_classes\`, \`ipa_campaigns\`, \`deliverables\` e \`companies\`).
+   - Se o usuário mencionar **mais de uma pessoa** (ex: "Katty e Leiliana"), chame \`search_person_records\` **para CADA pessoa** no mesmo turno!
+   - Só afirme que uma pessoa não possui registros após consultar \`search_person_records\` e confirmar \`grand_total: 0\`.
+2. **Consultas de Agenda / Calendário por Período ou Empresa**:
+   - USE \`get_agenda\`. Ela já agrega \`trainings\` (treinamentos, palestras, ações de saúde, visitas técnicas, DDS, reuniões), \`training_classes\` (turmas de certificação) e \`ipa_campaigns\` (campanhas IPA).
+   - Para listagens completas, NÃO envie \`limit\` (ou deixe sem limite).
+   - Períodos suportados: \`'today'\`, \`'tomorrow'\`, \`'yesterday'\`, \`'this_week'\`, \`'next_week'\`, \`'this_month'\`, \`'last_month'\`, \`'next_month'\`, \`'upcoming'\`, \`'past'\`, \`'custom'\`, \`'all'\`.
+3. **Consultas ou Alterações Gerais no Banco de Dados**:
+   - USE \`database_operation\` para consultar ou alterar \`groups\`, \`companies\`, \`trainings\`, \`contracts\`, \`deliverables\`, \`ipa_campaigns\`, \`ipa_partners\`, \`training_classes\`, \`training_enrollments\`, \`profiles\`, \`inventory\`, \`convocations\`, \`group_contacts\`, \`cat_records\`.
+   - NUNCA exiba UUIDs internos para o usuário; exiba sempre os nomes legíveis (\`company_name\`, \`responsible_name\`).
+   - Ao criar empresa com erro de CNPJ duplicado, faça select em \`companies\` pelo CNPJ para recuperar o registro existente.`;
 };
 
 /**
@@ -122,6 +107,271 @@ export const getApiCredentials = () => {
   return { key: null, provider: null };
 };
 
+const runToolByName = async (fnName, fnArgs = {}) => {
+  if (fnName === 'get_agenda') {
+    return await getAgendaData(fnArgs || {});
+  }
+  if (fnName === 'search_person_records') {
+    return await searchPersonRecords(fnArgs || {});
+  }
+  if (fnName === 'database_operation') {
+    const { table, action, data: dbData, filters } = fnArgs || {};
+    return await executeDBAction(table, action, dbData, filters);
+  }
+  return { error: `Função desconhecida: ${fnName}` };
+};
+
+const isReadToolCall = (fnName, fnArgs = {}) => {
+  if (fnName === 'get_agenda' || fnName === 'search_person_records') return true;
+  if (fnName === 'database_operation' && fnArgs?.action === 'select') return true;
+  return false;
+};
+
+const escapeMdCell = (value) =>
+  String(value ?? '')
+    .replace(/\|/g, '\\|')
+    .replace(/\r?\n+/g, ' ')
+    .trim();
+
+const formatStatusBadge = (status) => {
+  const s = String(status || '').toLowerCase().trim();
+  if (s === 'concluido' || s === 'concluída' || s === 'concluida' || s === 'entregue' || s === 'feito') {
+    return '✅ Concluído';
+  }
+  if (s === 'agendado' || s === 'aberta' || s === 'em andamento') {
+    return '⏳ Agendado';
+  }
+  if (s === 'adiado') return '⚠️ Adiado';
+  if (s === 'nao_feito' || s === 'não feito' || s === 'nao feito' || s === 'cancelado') {
+    return '❌ Não feito';
+  }
+  if (s === 'pendente') return '⏳ Pendente';
+  return status || 'Não informado';
+};
+
+const buildAgendaMarkdownTable = (events = [], heading = '') => {
+  if (!Array.isArray(events) || events.length === 0) return '';
+  const lines = [];
+  if (heading) lines.push(heading, '');
+  lines.push('| # | Data | Dia | Horário | Empresa | Título / Atividade | Responsável | Status |');
+  lines.push('|---:|---|---|---|---|---|---|---|');
+  events.forEach((ev, idx) => {
+    lines.push(
+      `| ${idx + 1} | ${escapeMdCell(ev.formatted_date || ev.date || 'Sem data')} | ${escapeMdCell(ev.day_of_week || '-')} | ${escapeMdCell(ev.time || '-')} | ${escapeMdCell(ev.company_name || '-')} | ${escapeMdCell(ev.title || '-')} | ${escapeMdCell(ev.responsible_name || '-')} | ${escapeMdCell(formatStatusBadge(ev.status))} |`
+    );
+  });
+  return lines.join('\n');
+};
+
+const buildDeliverablesMarkdownTable = (deliverables = [], heading = '') => {
+  if (!Array.isArray(deliverables) || deliverables.length === 0) return '';
+  const lines = [];
+  if (heading) lines.push(heading, '');
+  lines.push('| # | Prazo / Entrega | Empresa | Título / Documento | Tipo | Responsável | Status |');
+  lines.push('|---:|---|---|---|---|---|---|');
+  deliverables.forEach((d, idx) => {
+    lines.push(
+      `| ${idx + 1} | ${escapeMdCell(d.formatted_due_date || d.due_date || '-')} | ${escapeMdCell(d.company_name || '-')} | ${escapeMdCell(d.title || '-')} | ${escapeMdCell(d.type || '-')} | ${escapeMdCell(d.responsible_name || '-')} | ${escapeMdCell(formatStatusBadge(d.status))} |`
+    );
+  });
+  return lines.join('\n');
+};
+
+const buildCompaniesMarkdownTable = (companies = [], heading = '') => {
+  if (!Array.isArray(companies) || companies.length === 0) return '';
+  const lines = [];
+  if (heading) lines.push(heading, '');
+  lines.push('| # | Empresa | CNPJ | Grupo | Categoria | Técnico Responsável | Supervisor | Visitas |');
+  lines.push('|---:|---|---|---|---|---|---|---|');
+  companies.forEach((c, idx) => {
+    lines.push(
+      `| ${idx + 1} | ${escapeMdCell(c.name || '-')} | ${escapeMdCell(c.cnpj || '-')} | ${escapeMdCell(c.group_name || '-')} | ${escapeMdCell(c.category || '-')} | ${escapeMdCell(c.tecnico_responsavel || '-')} | ${escapeMdCell(c.supervisor || '-')} | ${escapeMdCell(c.visitas_tecnicas || '-')} |`
+    );
+  });
+  return lines.join('\n');
+};
+
+const buildGenericTableMarkdown = (tableName, rows = []) => {
+  if (!Array.isArray(rows) || rows.length === 0) return '';
+  if (tableName === 'trainings' || tableName === 'training_classes') {
+    return buildAgendaMarkdownTable(rows);
+  }
+  if (tableName === 'deliverables') {
+    return buildDeliverablesMarkdownTable(rows);
+  }
+  if (tableName === 'companies') {
+    return buildCompaniesMarkdownTable(rows);
+  }
+
+  const allKeys = Array.from(
+    rows.reduce((set, row) => {
+      if (row && typeof row === 'object') {
+        Object.keys(row).forEach((k) => {
+          if (k !== 'id' && !k.endsWith('_id') && typeof row[k] !== 'object') {
+            set.add(k);
+          }
+        });
+      }
+      return set;
+    }, new Set())
+  ).slice(0, 7);
+
+  if (allKeys.length === 0) return '';
+
+  const lines = [
+    `| # | ${allKeys.map((k) => escapeMdCell(k)).join(' | ')} |`,
+    `|---:|${allKeys.map(() => '---').join('|')}|`
+  ];
+
+  rows.forEach((row, idx) => {
+    const cells = allKeys.map((k) => escapeMdCell(row?.[k] ?? '-'));
+    lines.push(`| ${idx + 1} | ${cells.join(' | ')} |`);
+  });
+
+  return lines.join('\n');
+};
+
+const getTotalReturnedRows = (dataset) => {
+  if (!dataset || !dataset.success) return 0;
+  if (dataset.dataset_type === 'person_records') {
+    return (
+      (dataset.events?.length || 0) +
+      (dataset.deliverables?.length || 0) +
+      (dataset.companies?.length || 0)
+    );
+  }
+  if (dataset.dataset_type === 'agenda') {
+    return dataset.events?.length || 0;
+  }
+  if (dataset.dataset_type === 'table_select') {
+    return dataset.data?.length || 0;
+  }
+  return 0;
+};
+
+const buildVerbatimMarkdownTables = (datasets = []) => {
+  const sections = [];
+
+  datasets.forEach((ds) => {
+    if (!ds || !ds.success) return;
+
+    if (ds.dataset_type === 'person_records') {
+      const total = getTotalReturnedRows(ds);
+      if (total === 0) return;
+
+      const label = ds.person_query ? ` — ${ds.person_query}` : '';
+      sections.push(`#### 👤 Registros completos${label} (${total} no total)`);
+
+      if (ds.events?.length > 0) {
+        sections.push(
+          buildAgendaMarkdownTable(
+            ds.events,
+            `**Agenda, Treinamentos, Turmas e Campanhas (${ds.events.length})**`
+          )
+        );
+      }
+      if (ds.deliverables?.length > 0) {
+        sections.push(
+          buildDeliverablesMarkdownTable(
+            ds.deliverables,
+            `**Laudos e Entregáveis (${ds.deliverables.length})**`
+          )
+        );
+      }
+      if (ds.companies?.length > 0) {
+        sections.push(
+          buildCompaniesMarkdownTable(
+            ds.companies,
+            `**Empresas Vinculadas (${ds.companies.length})**`
+          )
+        );
+      }
+    } else if (ds.dataset_type === 'agenda' && ds.events?.length > 0) {
+      sections.push(
+        buildAgendaMarkdownTable(
+          ds.events,
+          `#### 📅 Agenda Completa (${ds.events.length} registros)`
+        )
+      );
+    } else if (ds.dataset_type === 'table_select' && ds.data?.length > 0) {
+      const tableMd = buildGenericTableMarkdown(ds.table, ds.data);
+      if (tableMd) {
+        sections.push(`#### 🗄️ Tabela \`${ds.table}\` (${ds.data.length} registros)\n\n${tableMd}`);
+      }
+    }
+  });
+
+  return sections.filter(Boolean).join('\n\n');
+};
+
+/**
+ * Trava determinística de fidelidade:
+ * Se o modelo resumiu, amostrou ou omitiu registros retornados pelo banco,
+ * anexa automaticamente a listagem completa e numerada (100% dos registros reais).
+ */
+const enforceCompleteListing = (responseText, collectedDatasets = [], userPrompt = '') => {
+  if (!Array.isArray(collectedDatasets) || collectedDatasets.length === 0) {
+    return responseText;
+  }
+
+  const totalReturned = collectedDatasets.reduce((sum, ds) => sum + getTotalReturnedRows(ds), 0);
+  if (totalReturned === 0) return responseText;
+
+  // Se o usuário pediu apenas uma contagem numérica pura (sem pedir listagem/nomes/datas)
+  const normPrompt = normalizeTextSimple(userPrompt);
+  const askedCountOnly =
+    /\bquantos?\b|\bquantas?\b|\btotal de\b/.test(normPrompt) &&
+    !/\blist|\bmostr|\bexib|\btod[oa]s\b|\bquais\b|\bdetalh|\bcomplet|\brelatorio\b|\bencaminh|\bmand|\bpux/.test(normPrompt);
+  if (askedCountOnly) return responseText;
+
+  const normResponse = normalizeTextSimple(responseText);
+  const omissionPhrases = [
+    'selecionei os principais',
+    'principais e mais recentes',
+    'lista e extensa',
+    'lista muito extensa',
+    'por ser extensa',
+    'entre outros',
+    'alguns exemplos',
+    'apenas os mais recentes',
+    'apenas alguns',
+    'resumo dos principais',
+    'amostra dos registros',
+    'devido ao limite de espaco',
+    'para nao ficar muito longo'
+  ];
+  const explicitlyOmitted = omissionPhrases.some((phrase) => normResponse.includes(phrase));
+
+  // Conta quantas linhas numeradas ou linhas de tabela o modelo gerou na resposta
+  const numberedBullets = (responseText.match(/^\s*\d+\.\s+/gm) || []).length;
+  const tableRows = (responseText.match(/^\s*\|\s*\d+\s*\|/gm) || []).length;
+  const nonHeaderTableRows = Math.max(
+    0,
+    (responseText.match(/^\s*\|.+\|\s*$/gm) || []).filter((line) => !/^\s*\|[\s:|-]+\|\s*$/.test(line)).length - 1
+  );
+  const listedCount = Math.max(numberedBullets, tableRows, nonHeaderTableRows);
+
+  const missingManyRows = totalReturned >= 8 && listedCount < Math.ceil(totalReturned * 0.85);
+  const smallListIncomplete = totalReturned > 1 && totalReturned < 8 && listedCount > 0 && listedCount < totalReturned;
+
+  if (!explicitlyOmitted && !missingManyRows && !smallListIncomplete) {
+    return responseText;
+  }
+
+  const verbatimTables = buildVerbatimMarkdownTables(collectedDatasets);
+  if (!verbatimTables) return responseText;
+
+  return `${responseText.trim()}\n\n---\n\n### 📋 Listagem Completa Verificada (100% dos ${totalReturned} registros do banco de dados)\n\n${verbatimTables}`;
+};
+
+const normalizeTextSimple = (str = '') =>
+  String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export const sendMessageToAI = async (messagesHistory) => {
   const { key, provider } = getApiCredentials();
 
@@ -140,15 +390,39 @@ const openAITools = [
   {
     type: "function",
     function: {
+      name: "search_person_records",
+      description: "Faz uma varredura COMPLETA e sem cortes de TODOS os registros vinculados a uma pessoa (instrutor, técnico responsável, supervisor, coordenador) em trainings, training_classes (turmas), ipa_campaigns, deliverables (laudos) e companies. Chame uma vez para cada pessoa mencionada.",
+      parameters: {
+        type: "object",
+        properties: {
+          person_name: { type: "string", description: "Nome ou parte do nome da pessoa (ex: 'Katty Marinho', 'Leiliana')" },
+          period: {
+            type: "string",
+            enum: ["all", "today", "tomorrow", "yesterday", "this_week", "next_week", "this_month", "last_month", "next_month", "upcoming", "past", "custom"],
+            description: "Período da busca (padrão: 'all' para buscar todo o histórico e futuros)"
+          },
+          date_from: { type: "string", description: "Data inicial YYYY-MM-DD (opcional)" },
+          date_to: { type: "string", description: "Data final YYYY-MM-DD (opcional)" },
+          month: { type: "integer", description: "Mês de 1 a 12 (opcional)" },
+          year: { type: "integer", description: "Ano com 4 dígitos (opcional)" },
+          status: { type: "string", enum: ["all", "agendado", "concluido", "adiado", "nao_feito"], description: "Filtrar por status (padrão 'all')" }
+        },
+        required: ["person_name"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
       name: "get_agenda",
-      description: "Busca com ALTA PRECISÃO os dados de agendas, agendamentos, treinamentos, visitas técnicas, DDS, palestras e campanhas no sistema. Use SEMPRE que o usuário perguntar sobre a agenda de hoje, amanhã, da semana, do mês, de uma empresa específica ou de um responsável.",
+      description: "Busca com ALTA PRECISÃO e sem limites arbitrários os dados de agendas, agendamentos, treinamentos, turmas, visitas técnicas, DDS, palestras e campanhas no sistema.",
       parameters: {
         type: "object",
         properties: {
           period: {
             type: "string",
-            enum: ["today", "tomorrow", "yesterday", "this_week", "next_week", "this_month", "next_month", "upcoming", "custom", "all"],
-            description: "Período da busca: 'today' (hoje), 'tomorrow' (amanhã), 'this_week' (esta semana), 'this_month' (este mês), 'upcoming' (futuros a partir de hoje)"
+            enum: ["all", "today", "tomorrow", "yesterday", "this_week", "next_week", "this_month", "last_month", "next_month", "upcoming", "past", "custom"],
+            description: "Período da busca (padrão: 'all'). Use 'today', 'this_week', 'this_month', 'upcoming', etc., conforme pedido."
           },
           date_from: { type: "string", description: "Data inicial no formato YYYY-MM-DD" },
           date_to: { type: "string", description: "Data final no formato YYYY-MM-DD" },
@@ -158,7 +432,8 @@ const openAITools = [
           responsible_name: { type: "string", description: "Nome do instrutor ou técnico responsável" },
           status: { type: "string", enum: ["all", "agendado", "concluido", "adiado", "nao_feito"], description: "Filtrar por status" },
           include_campaigns: { type: "boolean", description: "Se inclui eventos e ações de saúde IPA (padrão true)" },
-          limit: { type: "integer", description: "Quantidade máxima de registros (padrão 50)" }
+          include_training_classes: { type: "boolean", description: "Se inclui turmas de certificação training_classes (padrão true)" },
+          limit: { type: "integer", description: "Opcional. NÃO informe limit quando o usuário quiser ver todos os registros." }
         }
       }
     }
@@ -167,13 +442,17 @@ const openAITools = [
     type: "function",
     function: {
       name: "database_operation",
-      description: "Executa operações no banco de dados Supabase (select, insert, update, delete) para empresas, treinamentos, contratos, entregáveis e campanhas.",
+      description: "Executa operações no banco de dados Supabase (select, insert, update, delete) para empresas, grupos, treinamentos, turmas, contratos, entregáveis, campanhas, perfis e mais.",
       parameters: {
         type: "object",
         properties: {
           table: {
             type: "string",
-            enum: ["groups", "companies", "trainings", "contracts", "deliverables", "ipa_campaigns"],
+            enum: [
+              "groups", "companies", "trainings", "contracts", "deliverables",
+              "ipa_campaigns", "ipa_partners", "training_classes", "training_enrollments",
+              "profiles", "inventory", "convocations", "group_contacts", "cat_records"
+            ],
             description: "Nome exato da tabela no banco"
           },
           action: {
@@ -187,7 +466,7 @@ const openAITools = [
           },
           filters: {
             type: "object",
-            description: "Filtros para select, update ou delete (ex: { id: 1 }, { company_name: 'Fix' }, { date_from: '2026-10-01' })"
+            description: "Filtros para select, update ou delete (ex: { company_name: 'Fix' }, { responsible_name: 'Katty' }, { date_from: '2026-10-01' })"
           }
         },
         required: ["table", "action"]
@@ -198,6 +477,8 @@ const openAITools = [
 
 const callOpenAI = async (apiKey, messagesHistory) => {
   const systemPrompt = getSystemPrompt();
+  const lastUserPrompt = [...messagesHistory].reverse().find((m) => m.role === 'user')?.text || '';
+  const collectedDatasets = [];
 
   let formattedMessages = [
     { role: 'system', content: systemPrompt },
@@ -207,7 +488,7 @@ const callOpenAI = async (apiKey, messagesHistory) => {
     }))
   ];
 
-  let maxTurns = 12;
+  let maxTurns = 15;
 
   while (maxTurns > 0) {
     maxTurns--;
@@ -222,7 +503,8 @@ const callOpenAI = async (apiKey, messagesHistory) => {
         model: 'gpt-4o-mini',
         messages: formattedMessages,
         tools: openAITools,
-        temperature: 0.7
+        temperature: 0.1,
+        max_tokens: 16384
       })
     });
 
@@ -239,41 +521,73 @@ const callOpenAI = async (apiKey, messagesHistory) => {
       throw new Error('Sem resposta da OpenAI.');
     }
 
-    // Se houve tool_calls
     if (message.tool_calls && message.tool_calls.length > 0) {
       formattedMessages.push(message);
 
-      for (const toolCall of message.tool_calls) {
-        const fnName = toolCall.function.name;
-        let fnArgs = {};
-        try {
-          fnArgs = JSON.parse(toolCall.function.arguments || '{}');
-        } catch {
-          fnArgs = {};
-        }
+      const toolResults = await Promise.all(
+        message.tool_calls.map(async (toolCall) => {
+          const fnName = toolCall.function.name;
+          let fnArgs = {};
+          try {
+            fnArgs = JSON.parse(toolCall.function.arguments || '{}');
+          } catch {
+            fnArgs = {};
+          }
 
-        let result;
-        if (fnName === 'get_agenda') {
-          result = await getAgendaData(fnArgs);
-        } else if (fnName === 'database_operation') {
-          const { table, action, data: dbData, filters } = fnArgs;
-          result = await executeDBAction(table, action, dbData, filters);
-        } else {
-          result = { error: `Função desconhecida: ${fnName}` };
-        }
+          const result = await runToolByName(fnName, fnArgs);
+          if (isReadToolCall(fnName, fnArgs) && result?.success) {
+            collectedDatasets.push(result);
+          }
 
-        formattedMessages.push({
-          role: 'tool',
-          tool_call_id: toolCall.id,
-          content: JSON.stringify(result)
-        });
-      }
+          return {
+            role: 'tool',
+            tool_call_id: toolCall.id,
+            content: JSON.stringify(result)
+          };
+        })
+      );
 
+      formattedMessages.push(...toolResults);
       continue;
     }
 
     if (message.content) {
-      return message.content;
+      let fullText = message.content;
+
+      // Auto-continuação caso a resposta tenha atingido o limite de tokens
+      let continuationRound = 0;
+      let finishReason = choice.finish_reason;
+      while (finishReason === 'length' && continuationRound < 3) {
+        continuationRound += 1;
+        formattedMessages.push({ role: 'assistant', content: fullText });
+        formattedMessages.push({
+          role: 'user',
+          content: 'Continue exatamente de onde parou, sem repetir os itens já listados, mantendo a numeração e o mesmo formato até concluir 100% dos registros.'
+        });
+
+        const contResp = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: 'gpt-4o-mini',
+            messages: formattedMessages,
+            temperature: 0.1,
+            max_tokens: 16384
+          })
+        });
+        if (!contResp.ok) break;
+        const contData = await contResp.json();
+        const contChoice = contData.choices?.[0];
+        const contText = contChoice?.message?.content;
+        if (!contText) break;
+        fullText = `${fullText}\n${contText}`;
+        finishReason = contChoice.finish_reason;
+      }
+
+      return enforceCompleteListing(fullText, collectedDatasets, lastUserPrompt);
     }
 
     throw new Error('Formato de resposta inesperado da OpenAI.');
@@ -286,40 +600,61 @@ const geminiTools = [
   {
     functionDeclarations: [
       {
+        name: "search_person_records",
+        description: "Faz uma varredura COMPLETA e sem cortes de TODOS os registros vinculados a uma pessoa (instrutor, técnico responsável, supervisor, coordenador) em trainings, training_classes (turmas), ipa_campaigns, deliverables (laudos) e companies. Chame uma vez para cada pessoa mencionada.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            person_name: { type: "STRING", description: "Nome ou parte do nome da pessoa (ex: 'Katty Marinho', 'Leiliana')" },
+            period: {
+              type: "STRING",
+              description: "Período da busca: 'all' (padrão, todo o histórico e futuros), 'today', 'tomorrow', 'yesterday', 'this_week', 'next_week', 'this_month', 'last_month', 'next_month', 'upcoming', 'past' ou 'custom'"
+            },
+            date_from: { type: "STRING", description: "Data inicial YYYY-MM-DD (opcional)" },
+            date_to: { type: "STRING", description: "Data final YYYY-MM-DD (opcional)" },
+            month: { type: "INTEGER", description: "Mês numérico de 1 a 12 (opcional)" },
+            year: { type: "INTEGER", description: "Ano com 4 dígitos (opcional)" },
+            status: { type: "STRING", description: "Filtrar por status: 'agendado', 'concluido', 'adiado', 'nao_feito' ou 'all' (padrão 'all')" }
+          },
+          required: ["person_name"]
+        }
+      },
+      {
         name: "get_agenda",
-        description: "Busca com ALTA PRECISÃO os dados de agendas, agendamentos, treinamentos, visitas técnicas, DDS, palestras e campanhas no sistema. Use SEMPRE que o usuário perguntar sobre o que tem agendado hoje, amanhã, nesta semana, no mês, para uma empresa específica ou para um responsável.",
+        description: "Busca com ALTA PRECISÃO e sem limites arbitrários os dados de agendas, agendamentos, treinamentos, turmas, visitas técnicas, DDS, palestras e campanhas no sistema.",
         parameters: {
           type: "OBJECT",
           properties: {
             period: {
               type: "STRING",
-              description: "Período da busca: 'today' (hoje), 'tomorrow' (amanhã), 'yesterday' (ontem), 'this_week' (esta semana), 'next_week' (próxima semana), 'this_month' (este mês), 'next_month' (próximo mês), 'upcoming' (futuros a partir de hoje) ou 'custom' (datas personalizadas)"
+              description: "Período da busca: 'all' (padrão), 'today', 'tomorrow', 'yesterday', 'this_week', 'next_week', 'this_month', 'last_month', 'next_month', 'upcoming', 'past' ou 'custom'"
             },
-            date_from: { type: "STRING", description: "Data inicial no formato YYYY-MM-DD (opcional se usar period)" },
-            date_to: { type: "STRING", description: "Data final no formato YYYY-MM-DD (opcional se usar period)" },
+            date_from: { type: "STRING", description: "Data inicial no formato YYYY-MM-DD (opcional)" },
+            date_to: { type: "STRING", description: "Data final no formato YYYY-MM-DD (opcional)" },
             month: { type: "INTEGER", description: "Mês numérico de 1 a 12 (ex: 10 para outubro)" },
             year: { type: "INTEGER", description: "Ano com 4 dígitos (ex: 2026)" },
             company_name: { type: "STRING", description: "Nome ou parte do nome da empresa atendida para filtrar" },
             responsible_name: { type: "STRING", description: "Nome do instrutor ou técnico responsável para filtrar" },
             status: { type: "STRING", description: "Filtrar por status: 'agendado', 'concluido', 'adiado', 'nao_feito' ou 'all' (padrão 'all')" },
             include_campaigns: { type: "BOOLEAN", description: "Se deve incluir também eventos de campanhas e ações IPA (padrão: true)" },
-            limit: { type: "INTEGER", description: "Quantidade máxima de registros a retornar (padrão: 50)" }
+            include_training_classes: { type: "BOOLEAN", description: "Se deve incluir turmas de certificação training_classes (padrão: true)" },
+            limit: { type: "INTEGER", description: "Opcional. NÃO informe limit quando o usuário quiser ver todos os registros." }
           }
         }
       },
       {
         name: "database_operation",
-        description: "Executa operações gerais no banco de dados Supabase (select, insert, update, delete). Use para alterar dados ou fazer consultas personalizadas.",
+        description: "Executa operações gerais no banco de dados Supabase (select, insert, update, delete). Use para alterar dados ou fazer consultas personalizadas em qualquer tabela.",
         parameters: {
           type: "OBJECT",
           properties: {
             table: {
               type: "STRING",
-              description: "Tabela no banco: 'groups' (grupos), 'companies' (empresas), 'trainings' (agendamentos/treinamentos), 'contracts' (contratos), 'deliverables' (laudos/programas) ou 'ipa_campaigns' (campanhas IPA)"
+              description: "Tabela no banco: 'groups', 'companies', 'trainings', 'contracts', 'deliverables', 'ipa_campaigns', 'ipa_partners', 'training_classes', 'training_enrollments', 'profiles', 'inventory', 'convocations', 'group_contacts', 'cat_records'"
             },
             action: { type: "STRING", description: "Ação: 'select', 'insert', 'update' ou 'delete'" },
             data: { type: "OBJECT", description: "Objeto com os dados para inserção ou atualização" },
-            filters: { type: "OBJECT", description: "Filtros para select/update/delete (suporta id, date_from, date_to, month, company_name, responsible_name, status, etc.)" }
+            filters: { type: "OBJECT", description: "Filtros para select/update/delete (suporta id, period, date_from, date_to, month, year, company_name, responsible_name, supervisor, tecnico_responsavel, status, search, limit)" }
           },
           required: ["table", "action"]
         }
@@ -328,21 +663,62 @@ const geminiTools = [
   }
 ];
 
+const fetchGeminiGenerateContent = async ({ apiKey, model, systemPrompt, contents, includeTools = true }) => {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const body = {
+    systemInstruction: {
+      role: "system",
+      parts: [{ text: systemPrompt }]
+    },
+    contents,
+    generationConfig: {
+      temperature: 0.1,
+      maxOutputTokens: model.startsWith('gemini-2.5') ? 65536 : 8192
+    }
+  };
+  if (includeTools) {
+    body.tools = geminiTools;
+  }
+
+  let response;
+  let retries = 3;
+
+  while (retries > 0) {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    });
+
+    if (response.status === 503 || response.status === 429) {
+      retries--;
+      if (retries > 0) {
+        const waitTime = response.status === 429 ? 15000 : 4000;
+        console.warn(`[EcoIA] Limite atingido (${response.status}). Aguardando ${waitTime / 1000}s para retentar...`);
+        await new Promise(r => setTimeout(r, waitTime));
+        continue;
+      }
+    }
+    break;
+  }
+
+  return response;
+};
+
 const callGemini = async (apiKey, messagesHistory) => {
   const systemPrompt = getSystemPrompt();
+  const lastUserPrompt = [...messagesHistory].reverse().find((m) => m.role === 'user')?.text || '';
+  const collectedDatasets = [];
 
   let contents = messagesHistory.map(m => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.text }]
   }));
 
-  const lastMessage = messagesHistory[messagesHistory.length - 1]?.text || '';
-  const isComplex = lastMessage.includes('[CONTEÚDO DO DOCUMENTO]') || lastMessage.length > 300;
-
-  // Lista de modelos resilientes
-  const candidateModels = isComplex
-    ? ['gemini-2.5-flash', 'gemini-1.5-flash', 'gemini-2.0-flash']
-    : ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-flash'];
+  // Prioriza Gemini 2.5 Flash (65.536 tokens de saída e melhor aderência a tabelas completas)
+  const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
 
   let activeModelIndex = 0;
   let maxTurns = 15;
@@ -351,43 +727,14 @@ const callGemini = async (apiKey, messagesHistory) => {
     maxTurns--;
 
     const currentModel = candidateModels[activeModelIndex];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${apiKey}`;
+    const response = await fetchGeminiGenerateContent({
+      apiKey,
+      model: currentModel,
+      systemPrompt,
+      contents,
+      includeTools: true
+    });
 
-    let response;
-    let retries = 3;
-
-    while (retries > 0) {
-      response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          systemInstruction: {
-            role: "system",
-            parts: [{ text: systemPrompt }]
-          },
-          contents: contents,
-          tools: geminiTools,
-          generationConfig: {
-            temperature: 0.7
-          }
-        })
-      });
-
-      if (response.status === 503 || response.status === 429) {
-        retries--;
-        if (retries > 0) {
-          const waitTime = response.status === 429 ? 15000 : 4000;
-          console.warn(`[EcoIA] Limite atingido (${response.status}). Aguardando ${waitTime / 1000}s para retentar...`);
-          await new Promise(r => setTimeout(r, waitTime));
-          continue;
-        }
-      }
-      break;
-    }
-
-    // Se o modelo não foi encontrado (404), tenta o próximo modelo da lista
     if (response.status === 404 && activeModelIndex < candidateModels.length - 1) {
       console.warn(`[EcoIA] Modelo ${currentModel} retornou 404. Alternando para ${candidateModels[activeModelIndex + 1]}...`);
       activeModelIndex++;
@@ -409,45 +756,80 @@ const callGemini = async (apiKey, messagesHistory) => {
     const firstCandidate = data.candidates[0];
     const parts = firstCandidate.content?.parts || [];
 
-    const functionCallPart = parts.find(p => p.functionCall);
+    // Executa TODAS as functionCalls retornadas pelo modelo em paralelo (nunca descarta chamadas paralelas)
+    const functionCallParts = parts.filter(p => p.functionCall);
 
-    if (functionCallPart) {
-      const { name, args } = functionCallPart.functionCall;
-
+    if (functionCallParts.length > 0) {
       contents.push({
         role: "model",
         parts: parts
       });
 
-      let result;
-
-      if (name === "get_agenda") {
-        result = await getAgendaData(args || {});
-      } else if (name === "database_operation") {
-        const { table, action, data: dbData, filters } = args || {};
-        result = await executeDBAction(table, action, dbData, filters);
-      } else {
-        result = { error: `Ferramenta desconhecida: ${name}` };
-      }
+      const functionResponseParts = await Promise.all(
+        functionCallParts.map(async (fcPart) => {
+          const { name, args } = fcPart.functionCall;
+          const result = await runToolByName(name, args || {});
+          if (isReadToolCall(name, args || {}) && result?.success) {
+            collectedDatasets.push(result);
+          }
+          return {
+            functionResponse: {
+              name: name,
+              response: { name: name, content: result }
+            }
+          };
+        })
+      );
 
       contents.push({
         role: "user",
-        parts: [{
-          functionResponse: {
-            name: name,
-            response: { name: name, content: result }
-          }
-        }]
+        parts: functionResponseParts
       });
 
-      // Pequena pausa preventiva para não estourar rate limit
-      await new Promise(r => setTimeout(r, 1500));
+      await new Promise(r => setTimeout(r, 400));
       continue;
     }
 
-    const textPart = parts.find(p => p.text);
-    if (textPart) {
-      return textPart.text;
+    const textParts = parts.filter(p => typeof p.text === 'string').map(p => p.text);
+    if (textParts.length > 0) {
+      let fullText = textParts.join('');
+
+      // Auto-continuação caso a resposta tenha sido cortada por MAX_TOKENS
+      let finishReason = firstCandidate.finishReason;
+      let continuationRound = 0;
+      while (finishReason === 'MAX_TOKENS' && continuationRound < 3) {
+        continuationRound += 1;
+        contents.push({
+          role: "model",
+          parts: [{ text: fullText }]
+        });
+        contents.push({
+          role: "user",
+          parts: [{
+            text: "Continue exatamente de onde parou, sem repetir os itens já listados, mantendo a numeração e o mesmo formato até concluir 100% dos registros."
+          }]
+        });
+
+        const contResp = await fetchGeminiGenerateContent({
+          apiKey,
+          model: currentModel,
+          systemPrompt,
+          contents,
+          includeTools: false
+        });
+        if (!contResp.ok) break;
+        const contData = await contResp.json();
+        const contCandidate = contData.candidates?.[0];
+        const contText = (contCandidate?.content?.parts || [])
+          .filter(p => typeof p.text === 'string')
+          .map(p => p.text)
+          .join('');
+        if (!contText) break;
+        fullText = `${fullText}\n${contText}`;
+        finishReason = contCandidate?.finishReason;
+      }
+
+      return enforceCompleteListing(fullText, collectedDatasets, lastUserPrompt);
     }
 
     throw new Error('Formato de resposta inesperado do Gemini (sem texto e sem função).');

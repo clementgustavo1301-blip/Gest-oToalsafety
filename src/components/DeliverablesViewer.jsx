@@ -1156,6 +1156,7 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
           deliverables={deliverables}
           companies={companies}
           contracts={contracts}
+          defaultCompanyId={companyId || 'all'}
           onClose={() => setShowReportModal(false)}
         />
       )}

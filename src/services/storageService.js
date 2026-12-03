@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import { getDefaultValidityMonths, parseSafeDate, isLaudo, isProgram, isPcaPprAet } from '../utils/deliverableTiming';
 import { compressFileForUpload } from '../utils/fileCompressor';
 import { sanitizeErrorMessage, createSafeError, logSafeError } from '../utils/errorPolicy';
+import { extractActivityTypeFromDescription, upsertActivityTypeTag } from '../utils/activityTypes';
 
 // --- Stale-While-Revalidate (SWR) Memory + SessionStorage Cache & Request Deduplicator ---
 const MEMORY_CACHE = new Map();
@@ -120,7 +121,19 @@ export function getCurrentCompetencia(date = new Date()) {
 }
 
 export function parseContactData(rawContact) {
-  if (!rawContact) return { contact: '', responsible: '', supportResponsible: '', responsibleId: '', supportResponsibleId: '', gestaoS2240: '', s2240Month: '' };
+  if (!rawContact) {
+    return {
+      contact: '',
+      responsible: '',
+      supportResponsible: '',
+      responsibleId: '',
+      supportResponsibleId: '',
+      gestaoS2240: '',
+      s2240Month: '',
+      s2240History: [],
+      s2210Events: [],
+    };
+  }
   try {
     if (typeof rawContact === 'string' && rawContact.trim().startsWith('{') && rawContact.trim().endsWith('}')) {
       const parsed = JSON.parse(rawContact);
@@ -132,16 +145,49 @@ export function parseContactData(rawContact) {
         supportResponsibleId: parsed.supportResponsibleId || '',
         gestaoS2240: parsed.gestaoS2240 || '',
         s2240Month: parsed.s2240Month || '',
+        s2240History: Array.isArray(parsed.s2240History) ? parsed.s2240History : [],
+        s2210Events: Array.isArray(parsed.s2210Events) ? parsed.s2210Events : [],
       };
     }
   } catch (e) {
     // fallback
   }
-  return { contact: rawContact, responsible: '', supportResponsible: '', responsibleId: '', supportResponsibleId: '', gestaoS2240: '', s2240Month: '' };
+  return {
+    contact: rawContact,
+    responsible: '',
+    supportResponsible: '',
+    responsibleId: '',
+    supportResponsibleId: '',
+    gestaoS2240: '',
+    s2240Month: '',
+    s2240History: [],
+    s2210Events: [],
+  };
 }
 
-export function serializeContactData({ contact, responsible, supportResponsible, responsibleId, supportResponsibleId, gestaoS2240, s2240Month }) {
-  if (!responsible && !supportResponsible && !responsibleId && !supportResponsibleId && !gestaoS2240 && !s2240Month) {
+export function serializeContactData({
+  contact,
+  responsible,
+  supportResponsible,
+  responsibleId,
+  supportResponsibleId,
+  gestaoS2240,
+  s2240Month,
+  s2240History = [],
+  s2210Events = [],
+}) {
+  const safeS2240History = Array.isArray(s2240History) ? s2240History : [];
+  const safeS2210Events = Array.isArray(s2210Events) ? s2210Events : [];
+  if (
+    !responsible &&
+    !supportResponsible &&
+    !responsibleId &&
+    !supportResponsibleId &&
+    !gestaoS2240 &&
+    !s2240Month &&
+    safeS2240History.length === 0 &&
+    safeS2210Events.length === 0
+  ) {
     return contact || '';
   }
   return JSON.stringify({
@@ -152,6 +198,8 @@ export function serializeContactData({ contact, responsible, supportResponsible,
     supportResponsibleId: supportResponsibleId || '',
     gestaoS2240: gestaoS2240 || 'pendente',
     s2240Month: s2240Month || '',
+    s2240History: safeS2240History,
+    s2210Events: safeS2210Events,
   });
 }
 
@@ -206,6 +254,12 @@ function mapCompany(row) {
   const effectiveS2240 = (rawS2240 === 'enviado' && rawS2240Month === currentMonth)
     ? 'enviado'
     : 'pendente';
+  const s2240HistorySet = new Set(Array.isArray(contactInfo.s2240History) ? contactInfo.s2240History : []);
+  if (rawS2240 === 'enviado' && rawS2240Month) {
+    s2240HistorySet.add(rawS2240Month);
+  }
+  const s2240History = Array.from(s2240HistorySet).filter(Boolean).sort();
+  const s2210Events = Array.isArray(contactInfo.s2210Events) ? contactInfo.s2210Events : [];
 
   return {
     id: row.id,
@@ -226,6 +280,8 @@ function mapCompany(row) {
     gestaoSipat: row.gestao_epi || row.gestao_sipat || 'pendente',
     gestaoS2240: effectiveS2240,
     s2240Month: rawS2240Month,
+    s2240History,
+    s2210Events,
     phone: row.phone,
     category: catName,
     region: regName,
@@ -431,6 +487,8 @@ function mapTraining(row) {
     }
   }
 
+  const activityType = row.activity_type || extractActivityTypeFromDescription(row.description) || '';
+
   return {
     id: row.id,
     companyId: row.company_id,
@@ -446,6 +504,7 @@ function mapTraining(row) {
     isExternal,
     externalCompanyName,
     demandType,
+    activityType,
   };
 }
 
@@ -542,6 +601,8 @@ export async function updateGroup(groupId, updates) {
             supportResponsibleId: supProf?.id || (newSupervisor !== undefined ? '' : info.supportResponsibleId),
             gestaoS2240: info.gestaoS2240,
             s2240Month: info.s2240Month,
+            s2240History: info.s2240History,
+            s2210Events: info.s2210Events,
           });
           await supabase.from('companies').update({ contact: serialized }).eq('id', comp.id);
         }
@@ -635,6 +696,7 @@ export async function addCompany(company) {
 
   const initS2240 = company.gestaoS2240 || company.gestao_s2240 || 'pendente';
   const initS2240Month = initS2240 === 'enviado' ? getCurrentCompetencia() : '';
+  const initS2240History = initS2240Month ? [initS2240Month] : [];
 
   const contactStr = serializeContactData({
     contact: company.contact,
@@ -644,6 +706,8 @@ export async function addCompany(company) {
     supportResponsibleId: effSuppId,
     gestaoS2240: initS2240,
     s2240Month: initS2240Month,
+    s2240History: initS2240History,
+    s2210Events: Array.isArray(company.s2210Events) ? company.s2210Events : [],
   });
 
   const basePayload = {
@@ -756,7 +820,9 @@ export async function updateCompany(companyId, updates) {
     updates.responsibleId !== undefined ||
     updates.supportResponsibleId !== undefined ||
     updates.gestaoS2240 !== undefined ||
-    updates.gestao_s2240 !== undefined
+    updates.gestao_s2240 !== undefined ||
+    updates.s2240History !== undefined ||
+    updates.s2210Events !== undefined
   ) {
     const { data: current } = await supabase.from('companies').select('contact').eq('id', companyId).single();
     const currentInfo = parseContactData(current?.contact);
@@ -767,9 +833,30 @@ export async function updateCompany(companyId, updates) {
     const newSuppId = updates.supportResponsibleId !== undefined ? updates.supportResponsibleId : currentInfo.supportResponsibleId;
     const rawNewS2240 = updates.gestaoS2240 !== undefined ? updates.gestaoS2240 : updates.gestao_s2240;
     const newS2240 = rawNewS2240 !== undefined ? rawNewS2240 : (currentInfo.gestaoS2240 || 'pendente');
+    const currentComp = getCurrentCompetencia();
     const newS2240Month = rawNewS2240 !== undefined
-      ? (rawNewS2240 === 'enviado' ? getCurrentCompetencia() : '')
+      ? (rawNewS2240 === 'enviado' ? currentComp : '')
       : currentInfo.s2240Month;
+
+    const historySet = new Set(
+      Array.isArray(updates.s2240History)
+        ? updates.s2240History
+        : Array.isArray(currentInfo.s2240History)
+          ? currentInfo.s2240History
+          : []
+    );
+    if (currentInfo.gestaoS2240 === 'enviado' && currentInfo.s2240Month) {
+      historySet.add(currentInfo.s2240Month);
+    }
+    if (rawNewS2240 === 'enviado') {
+      historySet.add(currentComp);
+    } else if (rawNewS2240 === 'pendente') {
+      historySet.delete(currentComp);
+    }
+    const newS2240History = Array.from(historySet).filter(Boolean).sort();
+    const newS2210Events = updates.s2210Events !== undefined
+      ? (Array.isArray(updates.s2210Events) ? updates.s2210Events : [])
+      : (Array.isArray(currentInfo.s2210Events) ? currentInfo.s2210Events : []);
 
     snakeUpdates.contact = serializeContactData({
       contact: newContact,
@@ -779,6 +866,8 @@ export async function updateCompany(companyId, updates) {
       supportResponsibleId: newSuppId,
       gestaoS2240: newS2240,
       s2240Month: newS2240Month,
+      s2240History: newS2240History,
+      s2210Events: newS2210Events,
     });
   }
   if (updates.address !== undefined) snakeUpdates.address = updates.address;
@@ -879,6 +968,8 @@ export async function updateCompany(companyId, updates) {
             supportResponsibleId: supProf?.id || (newSupervisor !== undefined ? '' : info.supportResponsibleId),
             gestaoS2240: info.gestaoS2240,
             s2240Month: info.s2240Month,
+            s2240History: info.s2240History,
+            s2210Events: info.s2210Events,
           });
           await supabase.from('companies').update({ contact: serialized }).eq('id', sib.id);
         }
@@ -937,6 +1028,9 @@ export async function addTraining(training) {
       finalDescription = `${finalDescription}\n[EXTERNAL_COMPANY:${training.externalCompanyName}]`.trim();
     }
   }
+  if (training.activityType) {
+    finalDescription = upsertActivityTypeTag(finalDescription, training.activityType);
+  }
 
   const basePayload = {
     company_id: training.companyId || null,
@@ -956,6 +1050,7 @@ export async function addTraining(training) {
     is_external: training.isExternal || false,
     external_company_name: training.externalCompanyName || null,
     demand_type: training.demandType || (training.isExternal ? 'externa' : 'totalsafety'),
+    activity_type: training.activityType || null,
   };
 
   let data = null;
@@ -1001,6 +1096,9 @@ export async function updateTraining(trainingId, updates) {
   } else if (updates.isExternal === false && finalDescription !== undefined) {
     finalDescription = finalDescription.replace(/\[EXTERNAL_COMPANY:[^\]]+\]/g, '').trim();
   }
+  if (updates.activityType !== undefined && finalDescription !== undefined) {
+    finalDescription = upsertActivityTypeTag(finalDescription, updates.activityType);
+  }
   if (finalDescription !== undefined) snakeUpdates.description = finalDescription;
 
   const extendedUpdates = {
@@ -1009,6 +1107,7 @@ export async function updateTraining(trainingId, updates) {
   if (updates.isExternal !== undefined) extendedUpdates.is_external = updates.isExternal;
   if (updates.externalCompanyName !== undefined) extendedUpdates.external_company_name = updates.externalCompanyName;
   if (updates.demandType !== undefined) extendedUpdates.demand_type = updates.demandType;
+  if (updates.activityType !== undefined) extendedUpdates.activity_type = updates.activityType || null;
 
   let data = null;
   let error = null;
