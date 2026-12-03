@@ -3,7 +3,7 @@ import {
   X, FileSpreadsheet, Building2, UserCheck, Users, Download, Check,
   ListTree, BarChart3, Layers, Calendar, ShieldCheck, FileText
 } from 'lucide-react';
-import { getProfiles, getTrainings, getCurrentCompetencia } from '../services/storageService';
+import { getProfiles, getTrainings, getGroups, getCurrentCompetencia } from '../services/storageService';
 import {
   buildReportRows,
   generateDeliverablesReport,
@@ -15,6 +15,7 @@ import {
   NO_RESPONSIBLE,
 } from '../utils/deliverablesReport';
 import { filterClientReportData, generateClientMonthlyReport } from '../utils/clientMonthlyReport';
+import { generateClientMonthlyReportPdf } from '../utils/clientMonthlyReportPdf';
 
 const GROUP_OPTIONS = [
   { id: 'empresa', label: 'Por Empresa', desc: 'Agrupado por empresa', icon: Building2 },
@@ -30,12 +31,19 @@ const FORMAT_OPTIONS = [
 
 const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
 
+const matchCompanyGroup = (company, groupFilter) => {
+  if (!groupFilter || groupFilter === 'all') return true;
+  if (groupFilter === 'sem_grupo') return !company?.groupId;
+  return String(company?.groupId || '') === String(groupFilter);
+};
+
 const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCompanyId = 'all', onClose }) => {
   const [activeReportTab, setActiveReportTab] = useState('interno'); // 'interno' | 'empresa'
 
   // Estados do Relatório Interno (existente)
   const [groupBy, setGroupBy] = useState('empresa_responsavel');
   const [reportFormat, setReportFormat] = useState('analitico');
+  const [selectedGroup, setSelectedGroup] = useState('all');
   const [selectedCompany, setSelectedCompany] = useState('all');
   const [selectedResponsible, setSelectedResponsible] = useState('all');
   const [docKeys, setDocKeys] = useState(REPORT_DOC_KEYS);
@@ -44,6 +52,11 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
   const [sheetPerGroup, setSheetPerGroup] = useState(false);
 
   // Estados do Relatório para Empresa (mensal / por período com flags)
+  const [clientGroupId, setClientGroupId] = useState(() => {
+    if (!defaultCompanyId || defaultCompanyId === 'all') return 'all';
+    const defComp = (companies || []).find((c) => String(c.id) === String(defaultCompanyId));
+    return defComp?.groupId ? String(defComp.groupId) : 'all';
+  });
   const [clientCompanyId, setClientCompanyId] = useState(defaultCompanyId || 'all');
   const [periodMode, setPeriodMode] = useState('month'); // 'month' | 'range'
   const [selectedMonth, setSelectedMonth] = useState(() => getCurrentCompetencia());
@@ -65,20 +78,28 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
 
   const [profiles, setProfiles] = useState([]);
   const [trainings, setTrainings] = useState([]);
+  const [groups, setGroups] = useState([]);
   const [loadingAuxData, setLoadingAuxData] = useState(true);
-  const [generating, setGenerating] = useState(false);
+  const [generatingFormat, setGeneratingFormat] = useState(null); // null | 'interno' | 'xlsx' | 'pdf'
+  const isGenerating = Boolean(generatingFormat);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getProfiles(), getTrainings()]).then(([p, t]) => {
+    Promise.all([getProfiles(), getTrainings(), getGroups()]).then(([p, t, g]) => {
       if (active) {
         setProfiles(p || []);
         setTrainings(t || []);
+        setGroups(g || []);
         setLoadingAuxData(false);
       }
     });
     return () => { active = false; };
   }, []);
+
+  const companiesById = useMemo(
+    () => new Map((companies || []).map((c) => [String(c.id), c])),
+    [companies]
+  );
 
   // ---------- Lógica do Relatório Interno ----------
   const rowsByDocs = useMemo(() => buildReportRows({
@@ -96,25 +117,99 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
     return rowsByDocs.filter(r => r.situation.filterKey === 'inativo' || allowedStatuses.has(r.situation.filterKey));
   }, [rowsByDocs, statusKeys]);
 
+  const internalGroupOptions = useMemo(() => {
+    const counts = new Map();
+    const seenCompanies = new Set();
+    let unassignedCount = 0;
+
+    rowsByDocs.forEach((r) => {
+      const compId = String(r.companyId);
+      if (seenCompanies.has(compId)) return;
+      seenCompanies.add(compId);
+      const comp = companiesById.get(compId);
+      if (comp?.groupId) {
+        const gid = String(comp.groupId);
+        counts.set(gid, (counts.get(gid) || 0) + 1);
+      } else {
+        unassignedCount += 1;
+      }
+    });
+
+    const items = [...(groups || [])]
+      .sort((a, b) => collator.compare(a.name || '', b.name || ''))
+      .map((g) => ({ id: String(g.id), name: g.name, count: counts.get(String(g.id)) || 0 }))
+      .filter((g) => g.count > 0);
+
+    return { items, unassignedCount };
+  }, [rowsByDocs, groups, companiesById]);
+
   const companyOptions = useMemo(() => {
     const map = new Map();
     rowsByDocs.forEach(r => {
-      if (selectedResponsible === 'all' || r.responsible === selectedResponsible) {
+      const comp = companiesById.get(String(r.companyId));
+      const matchGrp = matchCompanyGroup(comp, selectedGroup);
+      if (matchGrp && (selectedResponsible === 'all' || r.responsible === selectedResponsible)) {
         if (!map.has(r.companyId)) map.set(r.companyId, r.companyName);
       }
     });
     return [...map.entries()].sort((a, b) => collator.compare(a[1], b[1]));
-  }, [rowsByDocs, selectedResponsible]);
+  }, [rowsByDocs, companiesById, selectedGroup, selectedResponsible]);
 
   const sortedAllCompanies = useMemo(
     () => [...(companies || [])].sort((a, b) => collator.compare(a.name || '', b.name || '')),
     [companies]
   );
 
+  const clientGroupOptions = useMemo(() => {
+    const counts = new Map();
+    let unassignedCount = 0;
+    (companies || []).forEach((c) => {
+      if (c.groupId) {
+        const gid = String(c.groupId);
+        counts.set(gid, (counts.get(gid) || 0) + 1);
+      } else {
+        unassignedCount += 1;
+      }
+    });
+
+    const items = [...(groups || [])]
+      .sort((a, b) => collator.compare(a.name || '', b.name || ''))
+      .map((g) => ({ id: String(g.id), name: g.name, count: counts.get(String(g.id)) || 0 }))
+      .filter((g) => g.count > 0);
+
+    return { items, unassignedCount };
+  }, [companies, groups]);
+
+  const clientCompanyOptions = useMemo(
+    () => sortedAllCompanies.filter((c) => matchCompanyGroup(c, clientGroupId)),
+    [sortedAllCompanies, clientGroupId]
+  );
+
+  const handleInternalGroupChange = (nextGroupId) => {
+    setSelectedGroup(nextGroupId);
+    if (selectedCompany !== 'all') {
+      const comp = companiesById.get(String(selectedCompany));
+      if (!matchCompanyGroup(comp, nextGroupId)) {
+        setSelectedCompany('all');
+      }
+    }
+  };
+
+  const handleClientGroupChange = (nextGroupId) => {
+    setClientGroupId(nextGroupId);
+    if (clientCompanyId !== 'all') {
+      const comp = companiesById.get(String(clientCompanyId));
+      if (!matchCompanyGroup(comp, nextGroupId)) {
+        setClientCompanyId('all');
+      }
+    }
+  };
+
   const responsibleOptions = useMemo(() => {
     const set = new Set();
     rowsByDocs.forEach(r => {
-      if (selectedCompany === 'all' || r.companyId === selectedCompany) {
+      const comp = companiesById.get(String(r.companyId));
+      if (matchCompanyGroup(comp, selectedGroup) && (selectedCompany === 'all' || r.companyId === selectedCompany)) {
         set.add(r.responsible);
       }
     });
@@ -123,27 +218,31 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
       if (b === NO_RESPONSIBLE) return -1;
       return collator.compare(a, b);
     });
-  }, [rowsByDocs, selectedCompany]);
+  }, [rowsByDocs, companiesById, selectedGroup, selectedCompany]);
 
   const statusCounts = useMemo(() => {
     const counts = { vencido: 0, a_vencer: 0, pendente: 0, entregue: 0 };
     rowsByDocs.forEach(r => {
+      const comp = companiesById.get(String(r.companyId));
+      const matchGrp = matchCompanyGroup(comp, selectedGroup);
       const matchCompany = selectedCompany === 'all' || r.companyId === selectedCompany;
       const matchResp = selectedResponsible === 'all' || r.responsible === selectedResponsible;
-      if (matchCompany && matchResp && counts[r.situation.filterKey] !== undefined) {
+      if (matchGrp && matchCompany && matchResp && counts[r.situation.filterKey] !== undefined) {
         counts[r.situation.filterKey]++;
       }
     });
     return counts;
-  }, [rowsByDocs, selectedCompany, selectedResponsible]);
+  }, [rowsByDocs, companiesById, selectedGroup, selectedCompany, selectedResponsible]);
 
   const filteredRows = useMemo(() => {
     return baseRows.filter(r => {
+      const comp = companiesById.get(String(r.companyId));
+      const matchGrp = matchCompanyGroup(comp, selectedGroup);
       const matchCompany = selectedCompany === 'all' || r.companyId === selectedCompany;
       const matchResp = selectedResponsible === 'all' || r.responsible === selectedResponsible;
-      return matchCompany && matchResp;
+      return matchGrp && matchCompany && matchResp;
     });
-  }, [baseRows, selectedCompany, selectedResponsible]);
+  }, [baseRows, companiesById, selectedGroup, selectedCompany, selectedResponsible]);
 
   const groupCount = useMemo(() => groupRows(filteredRows, groupBy).length, [filteredRows, groupBy]);
 
@@ -163,6 +262,9 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
 
   const allStatusesSelected = statusKeys.length === REPORT_STATUS_KEYS.length;
 
+  const selectedGroupName = selectedGroup === 'sem_grupo'
+    ? 'Sem Grupo'
+    : (selectedGroup !== 'all' ? (groups.find(g => String(g.id) === String(selectedGroup))?.name || '') : '');
   const selectedCompanyName = selectedCompany !== 'all'
     ? (companies.find(c => c.id === selectedCompany)?.name || '')
     : '';
@@ -171,12 +273,12 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
     ? REPORT_STATUS_ITEMS.filter(s => statusKeys.includes(s.key)).map(s => s.label).join(', ')
     : '';
 
-  const selectionLabel = [selectedCompanyName, selectedResponsibleName, selectedStatusLabel].filter(Boolean).join(' • ');
+  const selectionLabel = [selectedGroupName, selectedCompanyName, selectedResponsibleName, selectedStatusLabel].filter(Boolean).join(' • ');
   const canSplitSheets = reportFormat !== 'sintetico' && groupCount > 1;
 
   const handleGenerateInternal = async () => {
     if (filteredRows.length === 0) return;
-    setGenerating(true);
+    setGeneratingFormat('interno');
     try {
       await generateDeliverablesReport({
         groupBy,
@@ -190,17 +292,19 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
       console.error('Erro ao gerar relatório interno de entregáveis:', err);
       alert('Não foi possível gerar a planilha do relatório.');
     } finally {
-      setGenerating(false);
+      setGeneratingFormat(null);
     }
   };
 
   // ---------- Lógica do Relatório para Empresa ----------
-  const clientPreview = useMemo(() => filterClientReportData({
+  const clientReportPayload = useMemo(() => ({
     companies,
+    groups,
     deliverables,
     contracts,
     trainings,
     profiles,
+    selectedGroupId: clientGroupId,
     selectedCompanyId: clientCompanyId,
     periodMode,
     selectedMonth,
@@ -217,49 +321,39 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
     includeS2210,
     includeDeliverables: includeClientDeliverables,
   }), [
-    companies, deliverables, contracts, trainings, profiles,
-    clientCompanyId, periodMode, selectedMonth, dateFrom, dateTo,
+    companies, groups, deliverables, contracts, trainings, profiles,
+    clientGroupId, clientCompanyId, periodMode, selectedMonth, dateFrom, dateTo,
     includeCalendar, includeTrainings, includePericia, includeMonitoramento,
     includeOtherCalendar, onlyCompletedCalendar, includeEsocial, includeS2240,
     includeS2210, includeClientDeliverables
   ]);
+
+  const clientPreview = useMemo(
+    () => filterClientReportData(clientReportPayload),
+    [clientReportPayload]
+  );
 
   const hasAnyClientSection =
     includeClientDeliverables ||
     (includeCalendar && (includeTrainings || includePericia || includeMonitoramento || includeOtherCalendar)) ||
     (includeEsocial && (includeS2240 || includeS2210));
 
-  const handleGenerateClientReport = async () => {
+  const handleGenerateClientReport = async (format = 'xlsx') => {
     if (!hasAnyClientSection || clientPreview.targetCompanies.length === 0) return;
-    setGenerating(true);
+    setGeneratingFormat(format);
     try {
-      await generateClientMonthlyReport({
-        companies,
-        deliverables,
-        contracts,
-        trainings,
-        profiles,
-        selectedCompanyId: clientCompanyId,
-        periodMode,
-        selectedMonth,
-        dateFrom,
-        dateTo,
-        includeCalendar,
-        includeTrainings,
-        includePericia,
-        includeMonitoramento,
-        includeOtherCalendar,
-        onlyCompletedCalendar,
-        includeEsocial,
-        includeS2240,
-        includeS2210,
-        includeDeliverables: includeClientDeliverables,
-      });
+      if (format === 'pdf') {
+        await generateClientMonthlyReportPdf(clientReportPayload);
+      } else {
+        await generateClientMonthlyReport(clientReportPayload);
+      }
     } catch (err) {
-      console.error('Erro ao gerar relatório para empresa:', err);
-      alert('Não foi possível gerar a planilha do relatório para a empresa.');
+      console.error(`Erro ao gerar relatório para empresa (${format}):`, err);
+      alert(format === 'pdf'
+        ? 'Não foi possível gerar o PDF do relatório para a empresa.'
+        : 'Não foi possível gerar a planilha do relatório para a empresa.');
     } finally {
-      setGenerating(false);
+      setGeneratingFormat(null);
     }
   };
 
@@ -287,7 +381,7 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                 : 'linear-gradient(135deg, #15803d, #22c55e)',
               display: 'flex', alignItems: 'center', justifyContent: 'center'
             }}>
-              <FileSpreadsheet size={18} color="white" />
+              {activeReportTab === 'empresa' ? <FileText size={18} color="white" /> : <FileSpreadsheet size={18} color="white" />}
             </div>
             <div>
               <h2 style={{ fontSize: '1.125rem', fontWeight: '600' }}>
@@ -295,7 +389,7 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
               </h2>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.125rem' }}>
                 {activeReportTab === 'empresa'
-                  ? 'Resumo mensal/por período com Entregáveis, Calendário e eSocial (S-2240 / S-2210) (.xlsx)'
+                  ? 'Resumo mensal/por período com Entregáveis, Calendário e eSocial (S-2240 / S-2210) (.pdf / .xlsx)'
                   : 'PGR, PCMSO, LTCAT, Laudo de Insalubridade e Laudo de Periculosidade (.xlsx)'}
               </p>
             </div>
@@ -408,8 +502,27 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                 </div>
               </div>
 
-              {/* 3. Filtros de Empresa e Responsável */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
+              {/* 3. Filtros de Grupo, Empresa e Responsável */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '0.75rem' }}>
+                <div>
+                  <label className="modal-label" htmlFor="report-group">Grupo Econômico</label>
+                  <select
+                    id="report-group"
+                    className="modal-input"
+                    value={selectedGroup}
+                    onChange={(e) => handleInternalGroupChange(e.target.value)}
+                    disabled={loadingAuxData}
+                  >
+                    <option value="all">{loadingAuxData ? 'Carregando grupos...' : `Todos os grupos (${internalGroupOptions.items.length})`}</option>
+                    {internalGroupOptions.items.map(g => (
+                      <option key={g.id} value={g.id}>{g.name} ({g.count})</option>
+                    ))}
+                    {internalGroupOptions.unassignedCount > 0 && (
+                      <option value="sem_grupo">Sem Grupo ({internalGroupOptions.unassignedCount})</option>
+                    )}
+                  </select>
+                </div>
+
                 <div>
                   <label className="modal-label" htmlFor="report-company">Empresa</label>
                   <select
@@ -570,6 +683,25 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
               {/* ABA: RELATÓRIO PARA EMPRESA */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
                 <div>
+                  <label className="modal-label" htmlFor="client-report-group">Grupo Econômico</label>
+                  <select
+                    id="client-report-group"
+                    className="modal-input"
+                    value={clientGroupId}
+                    onChange={(e) => handleClientGroupChange(e.target.value)}
+                    disabled={loadingAuxData}
+                  >
+                    <option value="all">{loadingAuxData ? 'Carregando grupos...' : `Todos os grupos (${clientGroupOptions.items.length})`}</option>
+                    {clientGroupOptions.items.map(g => (
+                      <option key={g.id} value={g.id}>{g.name} ({g.count})</option>
+                    ))}
+                    {clientGroupOptions.unassignedCount > 0 && (
+                      <option value="sem_grupo">Empresas sem Grupo ({clientGroupOptions.unassignedCount})</option>
+                    )}
+                  </select>
+                </div>
+
+                <div>
                   <label className="modal-label" htmlFor="client-report-company">Empresa</label>
                   <select
                     id="client-report-company"
@@ -577,41 +709,47 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                     value={clientCompanyId}
                     onChange={(e) => setClientCompanyId(e.target.value)}
                   >
-                    <option value="all">Todas as empresas ({sortedAllCompanies.length})</option>
-                    {sortedAllCompanies.map(c => (
+                    <option value="all">
+                      {clientGroupId === 'all'
+                        ? `Todas as empresas (${clientCompanyOptions.length})`
+                        : clientGroupId === 'sem_grupo'
+                          ? `Todas sem grupo (${clientCompanyOptions.length})`
+                          : `Todas do grupo "${groups.find(g => String(g.id) === String(clientGroupId))?.name || ''}" (${clientCompanyOptions.length})`}
+                    </option>
+                    {clientCompanyOptions.map(c => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
                   </select>
                 </div>
+              </div>
 
-                <div>
-                  <span className="modal-label">Formato do período</span>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
-                    <button
-                      type="button"
-                      onClick={() => setPeriodMode('month')}
-                      style={{
-                        padding: '0.5rem 0.65rem', borderRadius: 'var(--radius-md)', fontSize: '0.8rem', fontWeight: '600', cursor: 'pointer',
-                        border: periodMode === 'month' ? '2px solid var(--primary)' : '1px solid var(--border)',
-                        backgroundColor: periodMode === 'month' ? 'var(--primary-light)' : 'var(--surface)',
-                        color: periodMode === 'month' ? 'var(--primary)' : 'var(--text-secondary)',
-                      }}
-                    >
-                      Por Mês
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPeriodMode('range')}
-                      style={{
-                        padding: '0.5rem 0.65rem', borderRadius: 'var(--radius-md)', fontSize: '0.8rem', fontWeight: '600', cursor: 'pointer',
-                        border: periodMode === 'range' ? '2px solid var(--primary)' : '1px solid var(--border)',
-                        backgroundColor: periodMode === 'range' ? 'var(--primary-light)' : 'var(--surface)',
-                        color: periodMode === 'range' ? 'var(--primary)' : 'var(--text-secondary)',
-                      }}
-                    >
-                      Por Período
-                    </button>
-                  </div>
+              <div>
+                <span className="modal-label">Formato do período</span>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setPeriodMode('month')}
+                    style={{
+                      padding: '0.5rem 0.65rem', borderRadius: 'var(--radius-md)', fontSize: '0.8rem', fontWeight: '600', cursor: 'pointer',
+                      border: periodMode === 'month' ? '2px solid var(--primary)' : '1px solid var(--border)',
+                      backgroundColor: periodMode === 'month' ? 'var(--primary-light)' : 'var(--surface)',
+                      color: periodMode === 'month' ? 'var(--primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    Por Mês
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPeriodMode('range')}
+                    style={{
+                      padding: '0.5rem 0.65rem', borderRadius: 'var(--radius-md)', fontSize: '0.8rem', fontWeight: '600', cursor: 'pointer',
+                      border: periodMode === 'range' ? '2px solid var(--primary)' : '1px solid var(--border)',
+                      backgroundColor: periodMode === 'range' ? 'var(--primary-light)' : 'var(--surface)',
+                      color: periodMode === 'range' ? 'var(--primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    Por Período
+                  </button>
                 </div>
               </div>
 
@@ -803,49 +941,68 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
               {/* Prévia do Relatório para Empresa */}
               <div style={{
                 padding: '0.75rem 1rem', borderRadius: 'var(--radius-md)',
-                backgroundColor: hasAnyClientSection ? 'var(--primary-light)' : '#fef3c7',
-                color: hasAnyClientSection ? 'var(--primary)' : '#b45309',
+                backgroundColor: hasAnyClientSection && clientPreview.targetCompanies.length > 0 ? 'var(--primary-light)' : '#fef3c7',
+                color: hasAnyClientSection && clientPreview.targetCompanies.length > 0 ? 'var(--primary)' : '#b45309',
                 fontSize: '0.8125rem', fontWeight: '500'
               }}>
-                {hasAnyClientSection ? (
+                {!hasAnyClientSection ? (
+                  'Selecione pelo menos uma seção (Calendário, eSocial ou Programas e Laudos) para gerar o relatório.'
+                ) : clientPreview.targetCompanies.length === 0 ? (
+                  'Nenhuma empresa encontrada para o grupo/filtro selecionado.'
+                ) : (
                   <>
-                    Prévia ({clientPreview.periodLabel}): <strong>{clientPreview.targetCompanies.length}</strong> empresa(s) •{' '}
+                    Prévia ({clientPreview.periodLabel}
+                    {clientPreview.selectedGroupName ? ` • Grupo ${clientPreview.selectedGroupName}` : ''}):{' '}
+                    <strong>{clientPreview.targetCompanies.length}</strong> empresa(s) •{' '}
                     <strong>{clientPreview.calendarItems.length}</strong> atividade(s) do calendário •{' '}
                     <strong>{clientPreview.esocialS2240Rows.length + clientPreview.esocialS2210Rows.length}</strong> registro(s) eSocial •{' '}
                     <strong>{clientPreview.deliverableRows.length}</strong> programa(s)/laudo(s).
                   </>
-                ) : (
-                  'Selecione pelo menos uma seção (Calendário, eSocial ou Programas e Laudos) para gerar o relatório.'
                 )}
               </div>
             </>
           )}
         </div>
 
-        <div className="modal-footer">
+        <div className="modal-footer" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button>
           {activeReportTab === 'interno' ? (
             <button
               type="button"
               className="btn btn-primary"
               onClick={handleGenerateInternal}
-              disabled={generating || loadingAuxData || filteredRows.length === 0}
+              disabled={isGenerating || loadingAuxData || filteredRows.length === 0}
               style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
             >
               <Download size={16} />
-              {generating ? 'Gerando...' : 'Gerar Relatório Interno (.xlsx)'}
+              {generatingFormat === 'interno' ? 'Gerando...' : 'Gerar Relatório Interno (.xlsx)'}
             </button>
           ) : (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleGenerateClientReport}
-              disabled={generating || loadingAuxData || !hasAnyClientSection || clientPreview.targetCompanies.length === 0}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-            >
-              <Download size={16} />
-              {generating ? 'Gerando...' : 'Gerar Relatório da Empresa (.xlsx)'}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => handleGenerateClientReport('xlsx')}
+                disabled={isGenerating || loadingAuxData || !hasAnyClientSection || clientPreview.targetCompanies.length === 0}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: '0.45rem',
+                  borderColor: '#15803d', color: '#15803d', backgroundColor: '#f0fdf4'
+                }}
+              >
+                <FileSpreadsheet size={16} />
+                {generatingFormat === 'xlsx' ? 'Gerando Excel...' : 'Baixar Excel (.xlsx)'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleGenerateClientReport('pdf')}
+                disabled={isGenerating || loadingAuxData || !hasAnyClientSection || clientPreview.targetCompanies.length === 0}
+                style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
+              >
+                <FileText size={16} />
+                {generatingFormat === 'pdf' ? 'Gerando PDF...' : 'Baixar PDF (.pdf)'}
+              </button>
+            </div>
           )}
         </div>
       </div>

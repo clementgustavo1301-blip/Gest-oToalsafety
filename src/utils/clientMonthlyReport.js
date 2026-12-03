@@ -113,10 +113,12 @@ function formatCompetenciaLabel(comp) {
 
 export function filterClientReportData({
   companies = [],
+  groups = [],
   deliverables = [],
   contracts = [],
   trainings = [],
   profiles = [],
+  selectedGroupId = 'all',
   selectedCompanyId = 'all',
   periodMode = 'month',
   selectedMonth = '',
@@ -140,14 +142,49 @@ export function filterClientReportData({
     dateTo,
   });
 
-  const targetCompanies = (selectedCompanyId && selectedCompanyId !== 'all'
-    ? companies.filter((c) => c.id === selectedCompanyId)
-    : companies
-  ).slice().sort((a, b) => collator.compare(a.name || '', b.name || ''));
+  const groupsById = new Map((groups || []).map((g) => [String(g.id), g]));
+
+  let filteredCompanies = companies || [];
+  if (selectedCompanyId && selectedCompanyId !== 'all') {
+    filteredCompanies = filteredCompanies.filter((c) => String(c.id) === String(selectedCompanyId));
+  } else if (selectedGroupId === 'sem_grupo') {
+    filteredCompanies = filteredCompanies.filter((c) => !c.groupId);
+  } else if (selectedGroupId && selectedGroupId !== 'all') {
+    filteredCompanies = filteredCompanies.filter((c) => String(c.groupId) === String(selectedGroupId));
+  }
+
+  const targetCompanies = filteredCompanies
+    .map((c) => ({
+      ...c,
+      groupName: c.groupId ? (groupsById.get(String(c.groupId))?.name || 'Sem Grupo') : 'Sem Grupo',
+    }))
+    .sort((a, b) => collator.compare(a.groupName || '', b.groupName || '') || collator.compare(a.name || '', b.name || ''));
 
   const targetCompanyIds = new Set(targetCompanies.map((c) => c.id));
-  const companiesById = new Map(companies.map((c) => [c.id, c]));
+  const companiesById = new Map((companies || []).map((c) => [c.id, c]));
   const profilesById = new Map((profiles || []).map((p) => [p.id, p]));
+
+  let selectedGroup = null;
+  if (selectedGroupId && selectedGroupId !== 'all' && selectedGroupId !== 'sem_grupo') {
+    selectedGroup = groupsById.get(String(selectedGroupId)) || null;
+  } else if (targetCompanies.length === 1 && targetCompanies[0].groupId) {
+    selectedGroup = groupsById.get(String(targetCompanies[0].groupId)) || null;
+  }
+
+  const selectedGroupName = selectedGroup?.name || (selectedGroupId === 'sem_grupo' ? 'Empresas sem Grupo' : '');
+
+  let scopeTitle = `Todas as Empresas (${targetCompanies.length})`;
+  let fileSlug = 'todas-empresas';
+  if (targetCompanies.length === 1) {
+    scopeTitle = targetCompanies[0].name;
+    fileSlug = slugify(targetCompanies[0].name);
+  } else if (selectedGroup?.name) {
+    scopeTitle = `Grupo ${selectedGroup.name} (${targetCompanies.length} empresas)`;
+    fileSlug = `grupo-${slugify(selectedGroup.name)}`;
+  } else if (selectedGroupId === 'sem_grupo') {
+    scopeTitle = `Empresas sem Grupo (${targetCompanies.length})`;
+    fileSlug = 'sem-grupo';
+  }
 
   const countsByCategory = {
     treinamento: 0,
@@ -269,6 +306,10 @@ export function filterClientReportData({
 
   return {
     targetCompanies,
+    selectedGroup,
+    selectedGroupName,
+    scopeTitle,
+    fileSlug,
     periodLabel,
     rangeStart,
     rangeEnd,
@@ -308,6 +349,8 @@ export async function generateClientMonthlyReport(params) {
   const data = filterClientReportData(params);
   const {
     targetCompanies,
+    scopeTitle,
+    fileSlug,
     periodLabel,
     calendarItems,
     esocialS2240Rows,
@@ -327,15 +370,19 @@ export async function generateClientMonthlyReport(params) {
     includeDeliverables = true,
   } = params;
 
-  const scopeTitle = targetCompanies.length === 1 ? targetCompanies[0].name : `Todas as Empresas (${targetCompanies.length})`;
+  const showGroupColumn = targetCompanies.length > 1;
   const title = `Relatório de Atividades SST — ${scopeTitle}`;
   const subtitle = `Período: ${periodLabel} • Gerado em ${formatNow()}`;
 
   const sheets = [];
 
   // 1. Aba Resumo Executivo
-  const summaryHeaders = ['Empresa', 'CNPJ', 'Responsável Técnico'];
-  const summaryCols = [{ width: 40 }, { width: 20 }, { width: 26 }];
+  const summaryHeaders = showGroupColumn
+    ? ['Empresa', 'Grupo Econômico', 'CNPJ', 'Responsável Técnico']
+    : ['Empresa', 'CNPJ', 'Responsável Técnico'];
+  const summaryCols = showGroupColumn
+    ? [{ width: 38 }, { width: 28 }, { width: 20 }, { width: 26 }]
+    : [{ width: 40 }, { width: 20 }, { width: 26 }];
 
   if (includeDeliverables) {
     summaryHeaders.push('Programas/Laudos Entregues');
@@ -405,11 +452,18 @@ export async function generateClientMonthlyReport(params) {
     totalS2210Sent += comp2210Sent;
     totalS2210All += comp2210.length;
 
-    const row = [
-      { v: comp.name || 'N/A', s: S.CELL },
-      { v: comp.cnpj || '', s: S.CELL },
-      { v: comp.tecnicoResponsavel || comp.responsible || 'Não definido', s: S.CELL },
-    ];
+    const row = showGroupColumn
+      ? [
+          { v: comp.name || 'N/A', s: S.CELL },
+          { v: comp.groupName || 'Sem Grupo', s: S.CELL },
+          { v: comp.cnpj || '', s: S.CELL },
+          { v: comp.tecnicoResponsavel || comp.responsible || 'Não definido', s: S.CELL },
+        ]
+      : [
+          { v: comp.name || 'N/A', s: S.CELL },
+          { v: comp.cnpj || '', s: S.CELL },
+          { v: comp.tecnicoResponsavel || comp.responsible || 'Não definido', s: S.CELL },
+        ];
 
     if (includeDeliverables) {
       row.push({
@@ -442,6 +496,7 @@ export async function generateClientMonthlyReport(params) {
   if (targetCompanies.length > 1) {
     const totalRow = [
       { v: `TOTAL GERAL (${targetCompanies.length} empresas)`, s: S.GROUP },
+      { v: '', s: S.GROUP },
       { v: '', s: S.GROUP },
       { v: '', s: S.TOTAL },
     ];
@@ -585,7 +640,7 @@ export async function generateClientMonthlyReport(params) {
   }
 
   const blob = await buildXlsxBlob(sheets);
-  const compSlug = targetCompanies.length === 1 ? slugify(targetCompanies[0].name) : 'todas-empresas';
+  const compSlug = fileSlug || (targetCompanies.length === 1 ? slugify(targetCompanies[0].name) : 'todas-empresas');
   const periodSlug = slugify(periodLabel);
   downloadBlob(blob, `relatorio-empresa-${compSlug}-${periodSlug}.xlsx`);
 }
