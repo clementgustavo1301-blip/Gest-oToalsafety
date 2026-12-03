@@ -43,7 +43,7 @@ Regras: `hasAccess` em `src/context/AuthContext.jsx` (papel Admin e setor IPA ve
 ## Domínio
 | Entidade | Tabela | Observação |
 |---|---|---|
-| Grupo econômico | `groups` | supervisor, técnico responsável, visitas técnicas — herdados pelas empresas |
+| Grupo econômico | `groups` | supervisor, técnico responsável, visitas técnicas — herdados pelas empresas (a empresa pode ter também os seus: ver [banco-de-dados.md](banco-de-dados.md#responsáveis-por-empresa)) |
 | Empresa | `companies` | `cnpj` único; `category` (ex.: "TotalSafety - Natal"); flags `gestao_pgr/cipa/sipat/epi/s2240` |
 | Contrato | `contracts` | |
 | Entregável | `deliverables` | programa/laudo/documento, status, validade, arquivo; validade padrão por título (PGR 2 anos; PCMSO e laudos 1 ano) |

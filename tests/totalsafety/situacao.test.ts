@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../src/services/storageService', () => ({}))
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }))
 
-const { situacao } = await import('../../src/vendas/situacao')
+const { situacao } = await import('../../src/totalsafety/situacao')
 const { STATUS_CONFIG } = await import('../../src/components/DeliverablesViewer')
 
 const hoje = new Date(2026, 10, 25)

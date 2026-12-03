@@ -1,4 +1,4 @@
-// Apoio aos testes da Venda Totalsafety: card do ClickUp FICTÍCIO (o repositório é público — nada de dados
+// Apoio aos testes da Totalsafety: card do ClickUp FICTÍCIO (o repositório é público — nada de dados
 // reais de cliente) e um Supabase falso que registra as chamadas.
 
 /** Card no formato do GET de tarefa da API do ClickUp (drop_down com índice da opção, como a API devolve). */

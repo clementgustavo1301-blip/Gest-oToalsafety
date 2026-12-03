@@ -393,6 +393,9 @@ const ScheduleGeneratorPage = () => {
     companies.forEach(c => {
       add(c.effSupervisor, 'sup');
       add(c.effTecnico, 'tec');
+      // responsáveis só desta empresa (além dos do grupo)
+      add(c.effSupervisorEmpresa, 'sup');
+      add(c.effTecnicoEmpresa, 'tec');
     });
     return Array.from(map.values())
       .map(e => ({
@@ -409,7 +412,9 @@ const ScheduleGeneratorPage = () => {
         const mGrp = filterGroup === 'all' || c.groupId === filterGroup;
         const mResp = filterResponsible === 'all' ||
           normalizeText(c.effSupervisor) === normResp ||
-          normalizeText(c.effTecnico) === normResp;
+          normalizeText(c.effTecnico) === normResp ||
+          normalizeText(c.effSupervisorEmpresa) === normResp ||
+          normalizeText(c.effTecnicoEmpresa) === normResp;
         return mGrp && mResp;
       })
       .sort((a, b) => collator.compare(a.name, b.name));
@@ -1329,7 +1334,7 @@ ${text.substring(0, 15000)}`;
                   if (next !== 'all' && filterCompany !== 'all') {
                     const comp = companies.find(c => c.id === filterCompany);
                     const nr = normalizeText(next);
-                    if (comp && normalizeText(comp.effSupervisor) !== nr && normalizeText(comp.effTecnico) !== nr) {
+                    if (comp && normalizeText(comp.effSupervisor) !== nr && normalizeText(comp.effTecnico) !== nr && normalizeText(comp.effSupervisorEmpresa) !== nr && normalizeText(comp.effTecnicoEmpresa) !== nr) {
                       setFilterCompany('all');
                     }
                   }

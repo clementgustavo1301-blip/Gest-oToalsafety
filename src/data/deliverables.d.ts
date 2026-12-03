@@ -1,4 +1,4 @@
-// Tipos de deliverables.js para os módulos em TypeScript (hoje: src/vendas).
+// Tipos de deliverables.js para os módulos em TypeScript (hoje: src/totalsafety).
 export interface EntregavelPadrao {
   value: string;
   label: string;

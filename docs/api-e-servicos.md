@@ -10,8 +10,8 @@
 | `/api/telegram-webhook` | POST | botões do Telegram: aprovar vínculo e menus de relatório |
 | `/api/calendar` | GET | agenda `.ics` de treinamentos, filtrada por nome (`?name=`) |
 | `/api/sgg` | GET/POST/PUT | repasse ao SGG da aba Integração ([detalhes](integracao-sgg.md)) |
-| `/api/clickup-webhook` | POST | recebe do ClickUp o card de venda ganha TOTALSAFETY e grava em `vendas_totalsafety` ([detalhes](venda-totalsafety.md)). Chave opcional: `CLICKUP_WEBHOOK_SECRET` ou `CLICKUP_WEBHOOK_TOKEN` |
-| `/api/clickup-importar` | POST | importa a venda pelo link do card (lê o card no ClickUp só com GET). Exige login de SST/Diretoria/Admin/IPA e `CLICKUP_API_TOKEN` ([detalhes](venda-totalsafety.md)) |
+| `/api/clickup-webhook` | POST | recebe do ClickUp o card de Totalsafety ganho TOTALSAFETY e grava em `totalsafety` (valor e card bruto em `totalsafety_restrito`, só Admin da Diretoria / IPA leem) ([detalhes](totalsafety.md)). Chave opcional: `CLICKUP_WEBHOOK_SECRET` ou `CLICKUP_WEBHOOK_TOKEN` |
+| `/api/clickup-importar` | POST | importa o Totalsafety pelo link do card (lê o card no ClickUp só com GET). Exige login de SST/Diretoria/Admin/IPA e `CLICKUP_API_TOKEN` ([detalhes](totalsafety.md)) |
 
 `api/_utils.js` reúne o cliente Supabase do servidor (chave de serviço), o Gemini (`gemini-2.0-flash`, com texto padrão se demorar mais de 7 s), o envio ao Telegram e os relatórios.
 

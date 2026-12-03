@@ -31,7 +31,7 @@ const TYPE_CONFIG = {
   visita_tecnica: { label: 'Visita Técnica', icon: <FileText size={16} />, color: '#059669', bg: '#d1fae5' },
 };
 
-// exportado também para a aba Venda Totalsafety (mesmas etiquetas dos cartões)
+// exportado também para a aba Totalsafety (mesmas etiquetas dos cartões)
 export const STATUS_CONFIG = {
   vencido: { label: 'Vencido', icon: <AlertTriangle size={14} />, color: '#dc2626', bg: '#fee2e2' },
   entregue: { label: 'Entregue', icon: <CheckCircle size={14} />, color: 'var(--secondary-hover)', bg: 'var(--secondary-light)' },
@@ -50,9 +50,9 @@ function normalizeText(value) {
   return String(value || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-// onlyIds / onAdded (opcionais): usados pela aba Venda Totalsafety para mostrar só os entregáveis da venda
-// e ligar à venda os cadastrados aqui. Sem eles, o comportamento é o de sempre.
-// onOpenFile (opcional): abre o arquivo do entregável na própria tela (aba Venda Totalsafety); sem ela, abre em aba nova.
+// onlyIds / onAdded (opcionais): usados pela aba Totalsafety para mostrar só os entregáveis do Totalsafety
+// e ligar ao Totalsafety os cadastrados aqui. Sem eles, o comportamento é o de sempre.
+// onOpenFile (opcional): abre o arquivo do entregável na própria tela (aba Totalsafety); sem ela, abre em aba nova.
 const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = null, onOpenFile = null }) => {
   const initialSnap = useMemo(() => getCachedSnapshot(companyId), [companyId]);
   const [filterType, setFilterType] = useState('all');
@@ -129,8 +129,12 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
     const unsub = subscribeToStorageCache(() => {
       const nextSnap = getCachedSnapshot(companyId);
       if (companyId) {
-        if (nextSnap.companyDeliverables) setDeliverables(nextSnap.companyDeliverables);
-        if (nextSnap.companyContracts) setContracts(nextSnap.companyContracts);
+        // só troca a lista se o cache tem os entregáveis e a empresa: com o cache recém-invalidado (após salvar),
+        // o snapshot vem vazio e apagaria a lista que o loadData acabou de carregar
+        if (nextSnap.company && nextSnap.hasDeliverablesCache) {
+          setDeliverables(nextSnap.companyDeliverables);
+          setContracts(nextSnap.companyContracts);
+        }
       } else {
         if (nextSnap.allDeliverablesSummary) setDeliverables(nextSnap.allDeliverablesSummary);
         if (nextSnap.contracts) setContracts(nextSnap.contracts);
@@ -158,6 +162,9 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
     companies.forEach(c => {
       register(c.effSupervisor, 'sup');
       register(c.effTecnico, 'tec');
+      // responsáveis só desta empresa (além dos do grupo)
+      register(c.effSupervisorEmpresa, 'sup');
+      register(c.effTecnicoEmpresa, 'tec');
     });
 
     return Array.from(map.values())
@@ -186,7 +193,9 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
         const matchGrp = filterGroup === 'all' || c.groupId === filterGroup;
         const matchResp = filterResponsible === 'all' ||
           normalizeText(c.effSupervisor) === normResp ||
-          normalizeText(c.effTecnico) === normResp;
+          normalizeText(c.effTecnico) === normResp ||
+          normalizeText(c.effSupervisorEmpresa) === normResp ||
+          normalizeText(c.effTecnicoEmpresa) === normResp;
         return matchGrp && matchResp;
       })
       .sort((a, b) => collator.compare(a.name, b.name));
@@ -210,7 +219,9 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
       if (
         selectedComp &&
         normalizeText(selectedComp.effSupervisor) !== normResp &&
-        normalizeText(selectedComp.effTecnico) !== normResp
+        normalizeText(selectedComp.effTecnico) !== normResp &&
+        normalizeText(selectedComp.effSupervisorEmpresa) !== normResp &&
+        normalizeText(selectedComp.effTecnicoEmpresa) !== normResp
       ) {
         setFilterCompany('all');
       }
@@ -312,7 +323,7 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
       return Number.isNaN(dt.getTime()) ? '' : dt.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
     };
 
-    // onlyIds (opcional): mostra só esses entregáveis (ex.: os de uma venda Totalsafety)
+    // onlyIds (opcional): mostra só esses entregáveis (ex.: os de um contrato Totalsafety)
     const base = onlyIds ? deliverables.filter(d => onlyIds.includes(d.id)) : deliverables;
     return base.map(d => {
       const itemIsPcaPprAet = isPcaPprAet(d);

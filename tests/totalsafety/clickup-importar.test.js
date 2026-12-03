@@ -9,7 +9,7 @@ const gravacao = vi.hoisted(() => ({ fn: vi.fn() }))
 vi.mock('../../api/sgg.js', () => ({ conferirAcesso: vi.fn(async () => acesso.resultado) }))
 vi.mock('../../api/clickup-webhook.js', async (original) => ({
   ...(await original()),
-  gravarVenda: (...a) => gravacao.fn(...a),
+  gravarTotalsafety: (...a) => gravacao.fn(...a),
   supabaseServico: () => ({}),
 }))
 
@@ -64,7 +64,7 @@ describe('lerCard', () => {
 describe('POST /api/clickup-importar', () => {
   beforeEach(() => {
     acesso.resultado = null
-    gravacao.fn = vi.fn(async () => ({ id: 'venda-1', nova: true }))
+    gravacao.fn = vi.fn(async () => ({ id: 'ts-1', nova: true }))
     vi.stubEnv('CLICKUP_API_TOKEN', 'pk_teste')
     vi.stubGlobal('fetch', vi.fn(async () => resposta(200, cardFalso())))
   })
@@ -80,25 +80,25 @@ describe('POST /api/clickup-importar', () => {
     expect((await r.json()).erro).toBe('Login necessário')
     expect(fetch).not.toHaveBeenCalled()
   })
-  it('sem acesso → 403 com mensagem da Venda Totalsafety', async () => {
+  it('sem acesso → 403 com mensagem da Totalsafety', async () => {
     acesso.resultado = [403, 'L403', 'Sem acesso à Integração SGG']
     const r = await POST(pedido({ link: 'abc123xyz' }))
     expect(r.status).toBe(403)
-    expect((await r.json()).erro).toBe('Sem acesso à Venda Totalsafety')
+    expect((await r.json()).erro).toBe('Sem acesso ao Totalsafety')
   })
   it('link inválido → 400', async () => expect((await POST(pedido({ link: 'https://google.com' }))).status).toBe(400))
   it('JSON inválido → 400', async () => expect((await POST(pedido('{x'))).status).toBe(400))
-  it('card que não é venda Totalsafety ganha → 422 explicando, nada gravado', async () => {
+  it('card que não é contrato Totalsafety ganho → 422 explicando, nada gravado', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => resposta(200, cardFalso({ status: { status: 'perdido' } }))))
     const r = await POST(pedido({ link: 'https://app.clickup.com/t/1/abc123xyz' }))
     expect(r.status).toBe(422)
     expect((await r.json()).erro).toContain('perdido')
     expect(gravacao.fn).not.toHaveBeenCalled()
   })
-  it('card válido → grava e devolve o id da venda', async () => {
+  it('card válido → grava e devolve o id do Totalsafety', async () => {
     const r = await POST(pedido({ link: 'https://app.clickup.com/t/90000001/abc123xyz' }))
     expect(r.status).toBe(200)
-    expect(await r.json()).toEqual({ ok: true, venda_id: 'venda-1', nova: true })
+    expect(await r.json()).toEqual({ ok: true, totalsafety_id: 'ts-1', nova: true })
     expect(gravacao.fn.mock.calls[0][1].id).toBe('abc123xyz')
   })
   it('falha ao gravar → 500', async () => {

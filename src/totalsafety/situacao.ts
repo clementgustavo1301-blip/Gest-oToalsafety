@@ -2,6 +2,8 @@ import { STATUS_CONFIG } from '../components/DeliverablesViewer'
 import { getEffectiveValidityDate, isDelivered, isItemExpired, isPcaPprAet, isProgram } from '../utils/deliverableTiming'
 import type { Entregavel } from './tipos'
 
+export type GrupoEntregavel = 'entregue' | 'nao_se_aplica' | 'pendente' | 'vencido'
+
 /**
  * Situação do entregável com as MESMAS regras dos cartões do DeliverablesViewer (utils/deliverableTiming.js):
  * PCA/PPR/AET contam como "Não Se Aplica", vencido pela validade efetiva do programa, validade só de programas.
@@ -16,6 +18,8 @@ export function situacao(d: Entregavel, hoje: Date = new Date()) {
   return {
     ...conf,
     concluido: !vencido && (entregue || ['nao_se_aplica', 'cancelado'].includes(status)),
+    /** para o resumo: entregue, não se aplica (inclui cancelado), vencido ou pendente (o resto) */
+    grupo: (vencido ? 'vencido' : entregue ? 'entregue' : ['nao_se_aplica', 'cancelado'].includes(status) ? 'nao_se_aplica' : 'pendente') as GrupoEntregavel,
     validade: val ? val.toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '',
   }
 }

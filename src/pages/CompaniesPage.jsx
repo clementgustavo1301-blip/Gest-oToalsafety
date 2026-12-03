@@ -303,7 +303,11 @@ const CompaniesPage = () => {
                     companiesInGroup.map((company, idx) => {
                       const effSupervisor = displaySupervisor || company.supervisor || company.supportResponsible;
                       const effTecnico = displayTecnico || company.tecnicoResponsavel || company.responsible;
-                      const effVisitas = (displayVisitas && displayVisitas !== 'N/A') ? displayVisitas : (company.visitasTecnicas || 'N/A');
+                      // visitas só desta empresa (quando preenchidas) valem no lugar das do grupo
+                      const visitasProprias = !!(company.groupId && company.visitasEmpresa);
+                      const effVisitas = visitasProprias
+                        ? company.visitasEmpresa
+                        : ((displayVisitas && displayVisitas !== 'N/A') ? displayVisitas : (company.visitasTecnicas || 'N/A'));
                       const isConsultoriaFixa = company.category === 'Consultoria Fixa' || company.type === 'Consultoria Fixa';
 
                       return (
@@ -358,9 +362,20 @@ const CompaniesPage = () => {
                                   <UserCheck size={12} /> Técnico Responsável: {effTecnico}
                                 </span>
                               )}
+                              {/* responsáveis só desta empresa (além dos do grupo) */}
+                              {company.groupId && company.supervisorEmpresa && (
+                                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.25rem' }} title="Supervisor só desta empresa">
+                                  <ShieldCheck size={12} color="var(--secondary)" /> Supervisor da empresa: <strong style={{ color: 'var(--text-primary)' }}>{company.supervisorEmpresa}</strong>
+                                </span>
+                              )}
+                              {company.groupId && company.tecnicoEmpresa && (
+                                <span style={{ fontSize: '0.75rem', color: 'var(--secondary)', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.25rem' }} title="Técnico só desta empresa">
+                                  <UserCheck size={12} /> Técnico da empresa: {company.tecnicoEmpresa}
+                                </span>
+                              )}
                               {effVisitas && (
-                                <span style={{ fontSize: '0.75rem', color: 'var(--secondary-hover)', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.25rem' }} title="Periodicidade de Visitas Técnicas">
-                                  <Clock size={12} /> Visitas: {effVisitas === 'N/A' ? 'N/A' : `${effVisitas} dias`}
+                                <span style={{ fontSize: '0.75rem', color: 'var(--secondary-hover)', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '0.25rem' }} title={visitasProprias ? 'Periodicidade de visitas só desta empresa' : 'Periodicidade de Visitas Técnicas'}>
+                                  <Clock size={12} /> Visitas{visitasProprias ? ' (empresa)' : ''}: {effVisitas === 'N/A' ? 'N/A' : `${effVisitas} dias`}
                                 </span>
                               )}
                               {company.contact && (

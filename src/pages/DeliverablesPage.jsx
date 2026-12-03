@@ -101,6 +101,9 @@ const DeliverablesPage = () => {
     companies.forEach(c => {
       add(c.effSupervisor, 'sup');
       add(c.effTecnico, 'tec');
+      // responsáveis só desta empresa (além dos do grupo)
+      add(c.effSupervisorEmpresa, 'sup');
+      add(c.effTecnicoEmpresa, 'tec');
     });
     return Array.from(map.values())
       .map(e => ({
@@ -117,7 +120,9 @@ const DeliverablesPage = () => {
         const mGroup = filterGroup === 'all' || c.groupId === filterGroup;
         const mResp = filterResponsible === 'all' ||
           normalizeText(c.effSupervisor) === normResp ||
-          normalizeText(c.effTecnico) === normResp;
+          normalizeText(c.effTecnico) === normResp ||
+          normalizeText(c.effSupervisorEmpresa) === normResp ||
+          normalizeText(c.effTecnicoEmpresa) === normResp;
         return mGroup && mResp;
       })
       .sort((a, b) => collator.compare(a.name, b.name));
@@ -324,7 +329,9 @@ const DeliverablesPage = () => {
                 (filterCompany === 'all' || contract.companyId === filterCompany) &&
                 (filterResponsible === 'all' ||
                   normalizeText(contractCompany?.effSupervisor) === normResp ||
-                  normalizeText(contractCompany?.effTecnico) === normResp)
+                  normalizeText(contractCompany?.effTecnico) === normResp ||
+                  normalizeText(contractCompany?.effSupervisorEmpresa) === normResp ||
+                  normalizeText(contractCompany?.effTecnicoEmpresa) === normResp)
               );
               const contractDeliverables = deliverablesByContractId.get(contract.id) || [];
               if (!contractMatchesCompanyScope) return null;

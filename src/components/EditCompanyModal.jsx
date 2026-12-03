@@ -53,6 +53,10 @@ const EditCompanyModal = ({ company, group = null, onClose, onSave }) => {
   const [supportResponsible, setSupportResponsible] = useState('');
   const [supportResponsibleId, setSupportResponsibleId] = useState('');
   const [visitasTecnicas, setVisitasTecnicas] = useState('N/A');
+  // só desta empresa (além do grupo); usados quando a empresa é de um grupo
+  const [supervisorEmpresa, setSupervisorEmpresa] = useState('');
+  const [tecnicoEmpresa, setTecnicoEmpresa] = useState('');
+  const [visitasEmpresa, setVisitasEmpresa] = useState('');
   const [gestaoCipa, setGestaoCipa] = useState('pendente');
   const [gestaoEpi, setGestaoEpi] = useState('pendente');
   const [gestaoS2240, setGestaoS2240] = useState('pendente');
@@ -202,6 +206,9 @@ const EditCompanyModal = ({ company, group = null, onClose, onSave }) => {
       setSupportResponsible(effSupp);
       setSupportResponsibleId(company.supportResponsibleId || '');
       setVisitasTecnicas(effVis);
+      setSupervisorEmpresa(company.supervisorEmpresa || '');
+      setTecnicoEmpresa(company.tecnicoEmpresa || '');
+      setVisitasEmpresa(company.visitasEmpresa || '');
       setGestaoCipa(company.gestaoCipa || company.gestaoPgr || 'pendente');
       setGestaoEpi(company.gestaoEpi || company.gestaoSipat || 'pendente');
       setGestaoS2240(company.gestaoS2240 === 'enviado' ? 'enviado' : 'pendente');
@@ -232,6 +239,7 @@ const EditCompanyModal = ({ company, group = null, onClose, onSave }) => {
       supportResponsibleId,
       visitasTecnicas,
       visitas_tecnicas: visitasTecnicas,
+      ...(company.groupId ? { supervisorEmpresa, tecnicoEmpresa, visitasEmpresa } : {}),
       gestaoCipa,
       gestao_cipa: gestaoCipa,
       gestaoEpi,
@@ -337,7 +345,7 @@ const EditCompanyModal = ({ company, group = null, onClose, onSave }) => {
                 }}>
                   <Building2 size={15} color="var(--primary)" />
                   <span>
-                    Empresa integrante do grupo <strong>{group.name}</strong>. Supervisor e Técnico Responsável sincronizados com o grupo.
+                    Empresa integrante do grupo <strong>{group.name}</strong>. Os campos abaixo são do <strong>grupo</strong> (mudam em todas as empresas dele). Para alguém só desta empresa, use "Responsáveis só desta empresa".
                   </span>
                 </div>
               )}
@@ -396,6 +404,55 @@ const EditCompanyModal = ({ company, group = null, onClose, onSave }) => {
               </div>
             </div>
 
+            {/* Responsáveis só desta empresa (além dos do grupo) — não mudam o grupo nem as outras empresas */}
+            {company.groupId && (
+              <div style={{ padding: '1rem', backgroundColor: 'var(--surface-hover)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: '0.8125rem', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <UserCheck size={16} color="var(--primary)" /> Responsáveis só desta empresa (opcional)
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.75rem' }}>
+                  Aparecem junto com os do grupo e não mudam o grupo nem as outras empresas.
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem' }}>
+                  <div>
+                    <label className="modal-label" htmlFor="company-tecnico-empresa">Técnico desta empresa</label>
+                    <select id="company-tecnico-empresa" value={tecnicoEmpresa} onChange={(e) => setTecnicoEmpresa(e.target.value)} className="modal-input" disabled={loading}>
+                      <option value="">Nenhum (só o do grupo)</option>
+                      {profiles.map(p => (
+                        <option key={p.id} value={p.name}>{p.name} {p.sector ? `(${p.sector})` : ''}</option>
+                      ))}
+                      {tecnicoEmpresa && !profiles.some(p => p.name === tecnicoEmpresa) && (
+                        <option value={tecnicoEmpresa}>{tecnicoEmpresa} (Personalizado)</option>
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="modal-label" htmlFor="company-supervisor-empresa">Supervisor desta empresa</label>
+                    <select id="company-supervisor-empresa" value={supervisorEmpresa} onChange={(e) => setSupervisorEmpresa(e.target.value)} className="modal-input" disabled={loading}>
+                      <option value="">Nenhum (só o do grupo)</option>
+                      {profiles.map(p => (
+                        <option key={p.id} value={p.name}>{p.name} {p.sector ? `(${p.sector})` : ''}</option>
+                      ))}
+                      {supervisorEmpresa && !profiles.some(p => p.name === supervisorEmpresa) && (
+                        <option value={supervisorEmpresa}>{supervisorEmpresa} (Personalizado)</option>
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="modal-label" htmlFor="company-visitas-empresa">Visitas desta empresa</label>
+                    <select id="company-visitas-empresa" value={visitasEmpresa} onChange={(e) => setVisitasEmpresa(e.target.value)} className="modal-input" disabled={loading}>
+                      <option value="">Usar a do grupo</option>
+                      <option value="7">7 dias (Semanal)</option>
+                      <option value="15">15 dias (Quinzenal)</option>
+                      <option value="30">30 dias (Mensal)</option>
+                      <option value="60">60 dias (Bimestral)</option>
+                      <option value="N/A">N/A (Não se aplica)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Gestão SST & Visitas Técnicas */}
             <div style={{ padding: '1rem', backgroundColor: 'var(--surface-hover)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: '0.8125rem', fontWeight: '700', color: 'var(--text-primary)', marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -404,7 +461,7 @@ const EditCompanyModal = ({ company, group = null, onClose, onSave }) => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem' }}>
                 <div>
                   <label className="modal-label" htmlFor="company-visitas">
-                    Visitas Técnicas
+                    Visitas Técnicas{company.groupId ? ' (do grupo)' : ''}
                   </label>
                   <select
                     id="company-visitas"

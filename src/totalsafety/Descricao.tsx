@@ -5,19 +5,18 @@
  */
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { Venda } from './tipos'
+import type { Totalsafety } from './tipos'
 
-function textoDescricao(v: Venda): string {
-  const md = (v.dados_clickup as { markdown_description?: string } | null)?.markdown_description
-  return (md || v.escopo || '').replace(/\\\*/g, '*').trim()
+function textoDescricao(v: Totalsafety): string {
+  return (v.descricao_md || v.escopo || '').replace(/\\\*/g, '*').trim()
 }
 
-export function Descricao({ v }: { v: Venda }) {
+export function Descricao({ v }: { v: Totalsafety }) {
   const texto = textoDescricao(v)
   if (!texto) return null
   return (
-    <div className="vendas-descricao">
-      <h3 className="vendas-sub">Descrição (ClickUp)</h3>
+    <div className="totalsafety-descricao">
+      <h3 className="totalsafety-sub">Descrição (ClickUp)</h3>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{

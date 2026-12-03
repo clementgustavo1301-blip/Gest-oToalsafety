@@ -243,6 +243,9 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
 
   const effSupervisor = group?.supervisor || company?.supervisor || company?.supportResponsible || 'Não definido';
   const effTecnico = group?.tecnicoResponsavel || company?.tecnicoResponsavel || company?.responsible || 'Não definido';
+  // responsáveis só desta empresa (além dos do grupo)
+  const tecnicoEmpresa = company?.groupId ? company?.tecnicoEmpresa : '';
+  const supervisorEmpresa = company?.groupId ? company?.supervisorEmpresa : '';
 
   useEffect(() => {
     let active = true;
@@ -1058,7 +1061,7 @@ const CompanyChat = ({ company, group, onMessagesSync }) => {
             </span>
           </div>
           <p className="company-chat__subtitle">
-            Comunicação da equipe para <strong>{company?.name}</strong> • Técnico: {effTecnico} • Supervisor: {effSupervisor}
+            Comunicação da equipe para <strong>{company?.name}</strong> • Técnico: {effTecnico}{tecnicoEmpresa ? ` + ${tecnicoEmpresa}` : ''} • Supervisor: {effSupervisor}{supervisorEmpresa ? ` + ${supervisorEmpresa}` : ''}
           </p>
         </div>
 

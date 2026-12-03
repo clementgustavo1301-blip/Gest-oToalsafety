@@ -1,6 +1,6 @@
 // O visualizador só embute o que o navegador mostra (PDF e imagem); o resto abre em aba nova.
 import { describe, expect, it } from 'vitest'
-import { tipoDoArquivo } from '../../src/vendas/visualizador'
+import { tipoDoArquivo } from '../../src/totalsafety/visualizador'
 
 describe('tipoDoArquivo', () => {
   it.each([

@@ -1,6 +1,6 @@
-// Importa uma venda colando o link do card do ClickUp (botão "Importar do ClickUp" na aba Venda Totalsafety).
+// Importa um Totalsafety colando o link do card do ClickUp (botão "Importar do ClickUp" na aba Totalsafety).
 // Lê o card pela API do ClickUp (só GET — nada é alterado no ClickUp) e grava igual ao webhook
-// (gravarVenda de clickup-webhook.js): só aceita card "ganho" com Contratação = TOTALSAFETY.
+// (gravarTotalsafety de clickup-webhook.js): só aceita card "ganho" com Contratação = TOTALSAFETY.
 //
 //   POST /api/clickup-importar   { "link": "https://app.clickup.com/t/90000001/abc123xyz" }
 //
@@ -8,7 +8,7 @@
 // com vínculo aprovado em SST, Diretoria ou Admin (ou role Admin / setor IPA).
 // Variável da Vercel: CLICKUP_API_TOKEN (token pessoal da API do ClickUp, "pk_...", de quem tem acesso à lista).
 import { conferirAcesso } from './sgg.js';
-import { ehVendaTotalsafety, gravarVenda, supabaseServico } from './clickup-webhook.js';
+import { ehTotalsafety, gravarTotalsafety, supabaseServico } from './clickup-webhook.js';
 
 /** Link do card (app.clickup.com/t/<id> ou /t/<equipe>/<id>) ou o id puro → id do card. */
 export function idDoLink(link) {
@@ -36,7 +36,7 @@ export async function lerCard(id, env = process.env, buscar = fetch) {
 export async function POST(request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   const negado = await conferirAcesso(token);
-  if (negado) return resposta(negado[0], { ok: false, erro: negado[0] === 403 ? 'Sem acesso à Venda Totalsafety' : negado[2] });
+  if (negado) return resposta(negado[0], { ok: false, erro: negado[0] === 403 ? 'Sem acesso ao Totalsafety' : negado[2] });
 
   let link;
   try {
@@ -50,22 +50,22 @@ export async function POST(request) {
   const lido = await lerCard(id);
   if (!lido.card) return resposta(lido.status, { ok: false, erro: lido.erro });
   const card = lido.card;
-  if (!ehVendaTotalsafety(card)) {
+  if (!ehTotalsafety(card)) {
     const status = typeof card.status === 'object' ? card.status?.status : card.status;
     return resposta(422, {
       ok: false,
-      erro: `O card "${card.name}" não é venda Totalsafety ganha (status: ${status ?? '?'}; precisa estar "ganho" com Contratação = TOTALSAFETY).`,
+      erro: `O card "${card.name}" não é contrato Totalsafety ganho (status: ${status ?? '?'}; precisa estar "ganho" com Contratação = TOTALSAFETY).`,
     });
   }
 
   const sb = supabaseServico();
   if (!sb) return resposta(500, { ok: false, erro: 'Supabase sem configuração no servidor' });
   try {
-    const { id: vendaId, nova } = await gravarVenda(sb, card);
-    return resposta(200, { ok: true, venda_id: vendaId, nova });
+    const { id: totalsafetyId, nova } = await gravarTotalsafety(sb, card);
+    return resposta(200, { ok: true, totalsafety_id: totalsafetyId, nova });
   } catch (e) {
     console.error('clickup-importar:', e.message);
-    return resposta(500, { ok: false, erro: 'Falha ao gravar a venda' });
+    return resposta(500, { ok: false, erro: 'Falha ao gravar o contrato Totalsafety' });
   }
 }
 

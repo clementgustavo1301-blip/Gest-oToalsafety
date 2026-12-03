@@ -2,7 +2,7 @@
 // chave opcional e gravação (upsert sem duplicar, sem mexer em status/empresa já definidos).
 import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cardDoCorpo, conferirOrigem, ehVendaTotalsafety, gravarVenda, POST, valorCampo, vendaDoCard } from '../../api/clickup-webhook.js'
+import { cardDoCorpo, conferirOrigem, ehTotalsafety, gravarTotalsafety, POST, restritoDoCard, valorCampo, totalsafetyDoCard } from '../../api/clickup-webhook.js'
 import { cardFalso, comCampo, op, supabaseFalso } from './_falsos.js'
 
 const pedido = (corpo, cabecalhos = {}, url = 'https://x/api/clickup-webhook') =>
@@ -26,8 +26,8 @@ describe('valorCampo', () => {
   })
 })
 
-describe('vendaDoCard', () => {
-  const v = vendaDoCard(cardFalso())
+describe('totalsafetyDoCard', () => {
+  const v = totalsafetyDoCard(cardFalso())
   it('lê os campos do card', () => {
     expect(v).toMatchObject({
       clickup_task_id: 'abc123xyz',
@@ -39,32 +39,45 @@ describe('vendaDoCard', () => {
       uf: 'RN',
       grau_risco: '3',
       qtd_funcionarios: 10,
-      valor: 12345.5,
       agendor_id: '999',
       whatsapp: '+5584000000000',
       vendedores: [{ nome: 'vendedor teste', email: 'vendedor@exemplo.invalid' }],
     })
     expect(v.anexos_clickup).toEqual([{ id: 'anx1', nome: 'contrato.pdf', url: 'https://exemplo.invalid/contrato.pdf', tamanho: 1000, data: '1764000000000' }])
-    expect(v.dados_clickup.id).toBe('abc123xyz')
+    expect(v.descricao_md).toContain('**Empresa:**')
+  })
+  it('valor e card bruto NÃO vão no Totalsafety (ficam na tabela restrita)', () => {
+    expect(v).not.toHaveProperty('valor')
+    expect(v).not.toHaveProperty('dados_clickup')
+    expect(JSON.stringify(v)).not.toContain('12345.5')
   })
   it('não grava status, empresa, contrato nem o vencimento do card (são da tela)', () => {
-    for (const k of ['status', 'company_id', 'contract_id', 'data_prevista']) expect(v).not.toHaveProperty(k)
+    for (const k of ['status', 'company_id', 'group_id', 'contrato_grupo', 'contract_id', 'data_prevista']) expect(v).not.toHaveProperty(k)
   })
-  it('sem url no card, monta o link pelo id', () => expect(vendaDoCard(cardFalso({ url: undefined })).clickup_url).toBe('https://app.clickup.com/t/abc123xyz'))
+  it('sem url no card, monta o link pelo id', () => expect(totalsafetyDoCard(cardFalso({ url: undefined })).clickup_url).toBe('https://app.clickup.com/t/abc123xyz'))
   it('campos numéricos inválidos viram null', () =>
-    expect(vendaDoCard(comCampo(cardFalso(), 'Quantidade de Funcionários', 'muitos')).qtd_funcionarios).toBeNull())
+    expect(totalsafetyDoCard(comCampo(cardFalso(), 'Quantidade de Funcionários', 'muitos')).qtd_funcionarios).toBeNull())
 })
 
-describe('ehVendaTotalsafety', () => {
-  it('ganho + TOTALSAFETY → sim', () => expect(ehVendaTotalsafety(cardFalso())).toBe(true))
-  it('status sem diferenciar maiúscula/acento, em texto ou objeto', () => {
-    expect(ehVendaTotalsafety(cardFalso({ status: 'GANHO' }))).toBe(true)
-    expect(ehVendaTotalsafety(cardFalso({ status: { status: 'Ganho ' } }))).toBe(true)
+describe('restritoDoCard', () => {
+  it('valor da Oportunidade e o card bruto', () => {
+    const r = restritoDoCard(cardFalso())
+    expect(r.valor).toBe(12345.5)
+    expect(r.dados_clickup.id).toBe('abc123xyz')
   })
-  it('não ganho → não', () => expect(ehVendaTotalsafety(cardFalso({ status: { status: 'perdido' } }))).toBe(false))
-  it('outra contratação → não', () => expect(ehVendaTotalsafety(comCampo(cardFalso(), 'Contratação', 1))).toBe(false))
+  it('sem valor válido → null', () => expect(restritoDoCard(comCampo(cardFalso(), '💸 Oportunidade', 'abc')).valor).toBeNull())
+})
+
+describe('ehTotalsafety', () => {
+  it('ganho + TOTALSAFETY → sim', () => expect(ehTotalsafety(cardFalso())).toBe(true))
+  it('status sem diferenciar maiúscula/acento, em texto ou objeto', () => {
+    expect(ehTotalsafety(cardFalso({ status: 'GANHO' }))).toBe(true)
+    expect(ehTotalsafety(cardFalso({ status: { status: 'Ganho ' } }))).toBe(true)
+  })
+  it('não ganho → não', () => expect(ehTotalsafety(cardFalso({ status: { status: 'perdido' } }))).toBe(false))
+  it('outra contratação → não', () => expect(ehTotalsafety(comCampo(cardFalso(), 'Contratação', 1))).toBe(false))
   it('sem o campo Contratação → não', () =>
-    expect(ehVendaTotalsafety({ ...cardFalso(), custom_fields: cardFalso().custom_fields.filter((c) => c.name !== 'Contratação') })).toBe(false))
+    expect(ehTotalsafety({ ...cardFalso(), custom_fields: cardFalso().custom_fields.filter((c) => c.name !== 'Contratação') })).toBe(false))
 })
 
 describe('cardDoCorpo', () => {
@@ -95,38 +108,43 @@ describe('conferirOrigem (chave opcional)', () => {
   })
 })
 
-describe('gravarVenda', () => {
-  const responder = ({ existe = false, empresa = 'emp-1', erroUpsert = null } = {}) => (r) => {
-    if (r.tabela === 'vendas_totalsafety' && op(r, 'upsert')) return erroUpsert ? { data: null, error: { message: erroUpsert } } : { data: { id: 'venda-1' }, error: null }
-    if (r.tabela === 'vendas_totalsafety' && op(r, 'maybeSingle')) return { data: existe ? { id: 'venda-1' } : null, error: null }
+describe('gravarTotalsafety', () => {
+  const responder = ({ existe = false, empresa = 'emp-1', erroUpsert = null, erroRestrito = null } = {}) => (r) => {
+    if (r.tabela === 'totalsafety_restrito') return { data: null, error: erroRestrito ? { message: erroRestrito } : null }
+    if (r.tabela === 'totalsafety' && op(r, 'upsert')) return erroUpsert ? { data: null, error: { message: erroUpsert } } : { data: { id: 'ts-1' }, error: null }
+    if (r.tabela === 'totalsafety' && op(r, 'maybeSingle')) return { data: existe ? { id: 'ts-1' } : null, error: null }
     if (r.tabela === 'companies') return { data: empresa ? { id: empresa } : null, error: null }
     return { data: null, error: null }
   }
 
   it('upsert pelo id do card (reenvio não duplica) e informa se é nova', async () => {
     const sb = supabaseFalso(responder())
-    expect(await gravarVenda(sb, cardFalso())).toEqual({ id: 'venda-1', nova: true })
+    expect(await gravarTotalsafety(sb, cardFalso())).toEqual({ id: 'ts-1', nova: true })
     const upsert = sb.chamadas.map((r) => op(r, 'upsert')).find(Boolean)
     expect(upsert[2]).toEqual({ onConflict: 'clickup_task_id' })
     expect(upsert[1]).not.toHaveProperty('status')
   })
-  it('venda que já existia → nova: false', async () => {
-    expect((await gravarVenda(supabaseFalso(responder({ existe: true })), cardFalso())).nova).toBe(false)
-  })
-  it('liga à empresa pelo CNPJ só se a venda ainda não tiver empresa', async () => {
+  it('valor e card bruto vão para a tabela restrita, pelo Totalsafety (reenvio regrava)', async () => {
     const sb = supabaseFalso(responder())
-    await gravarVenda(sb, cardFalso())
-    const ligar = sb.chamadas.find((r) => r.tabela === 'vendas_totalsafety' && op(r, 'update'))
-    expect(op(ligar, 'update')[1]).toEqual({ company_id: 'emp-1' })
-    expect(op(ligar, 'is')).toEqual(['is', 'company_id', null])
+    await gravarTotalsafety(sb, cardFalso())
+    const r = sb.chamadas.find((c) => c.tabela === 'totalsafety_restrito')
+    expect(op(r, 'upsert')[1]).toMatchObject({ totalsafety_id: 'ts-1', valor: 12345.5 })
+    expect(op(r, 'upsert')[2]).toEqual({ onConflict: 'totalsafety_id' })
   })
-  it('sem empresa com o CNPJ não liga nada', async () => {
-    const sb = supabaseFalso(responder({ empresa: null }))
-    await gravarVenda(sb, cardFalso())
+  it('falha ao gravar o valor é repassada', async () => {
+    await expect(gravarTotalsafety(supabaseFalso(responder({ erroRestrito: 'sem permissão' })), cardFalso())).rejects.toThrow('sem permissão')
+  })
+  it('Totalsafety que já existia → nova: false', async () => {
+    expect((await gravarTotalsafety(supabaseFalso(responder({ existe: true })), cardFalso())).nova).toBe(false)
+  })
+  it('não liga grupo nem empresa (é manual na tela), mesmo com empresa de mesmo CNPJ', async () => {
+    const sb = supabaseFalso(responder())
+    await gravarTotalsafety(sb, cardFalso())
     expect(sb.chamadas.some((r) => op(r, 'update'))).toBe(false)
+    expect(sb.chamadas.some((r) => r.tabela === 'companies' || r.tabela === 'totalsafety_empresas')).toBe(false)
   })
   it('erro do banco é repassado', async () => {
-    await expect(gravarVenda(supabaseFalso(responder({ erroUpsert: 'falhou' })), cardFalso())).rejects.toThrow('falhou')
+    await expect(gravarTotalsafety(supabaseFalso(responder({ erroUpsert: 'falhou' })), cardFalso())).rejects.toThrow('falhou')
   })
 })
 
@@ -134,7 +152,7 @@ describe('POST /api/clickup-webhook', () => {
   afterEach(() => vi.unstubAllEnvs())
   it('JSON inválido → 400', async () => expect((await POST(pedido('{x'))).status).toBe(400))
   it('corpo que não é card → 400', async () => expect((await POST(pedido({ id: '1' }))).status).toBe(400))
-  it('card que não é venda Totalsafety ganha → 200 ignorado (nada gravado)', async () => {
+  it('card que não é contrato Totalsafety ganho → 200 ignorado (nada gravado)', async () => {
     const r = await POST(pedido(cardFalso({ status: { status: 'em negociação' } })))
     expect(r.status).toBe(200)
     expect(await r.json()).toMatchObject({ ok: true, ignorado: true })
@@ -143,7 +161,7 @@ describe('POST /api/clickup-webhook', () => {
     vi.stubEnv('CLICKUP_WEBHOOK_TOKEN', 'tk')
     expect((await POST(pedido(cardFalso()))).status).toBe(401)
   })
-  it('venda válida sem Supabase configurado → 500 (não finge que gravou)', async () => {
+  it('Totalsafety válida sem Supabase configurado → 500 (não finge que gravou)', async () => {
     vi.stubEnv('VITE_SUPABASE_URL', '')
     vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '')
     expect((await POST(pedido(cardFalso()))).status).toBe(500)

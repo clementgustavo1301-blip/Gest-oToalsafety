@@ -1,4 +1,4 @@
-// Tipos mínimos de deliverableTiming.js para os módulos em TypeScript (hoje: src/vendas).
+// Tipos mínimos de deliverableTiming.js para os módulos em TypeScript (hoje: src/totalsafety).
 // Só declara o que é usado em .ts/.tsx; o JavaScript do sistema não é afetado.
 type ItemEntregavel = { title?: string; type?: string; status?: string; [campo: string]: unknown };
 

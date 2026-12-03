@@ -33,9 +33,13 @@ export default function ExportCompaniesModal({
       const supervisor = group?.supervisor || company.supervisor || company.supportResponsible || '-';
       const tecnico = group?.tecnicoResponsavel || group?.tecnico_responsavel || company.tecnicoResponsavel || company.responsible || '-';
       
-      const visitas = (group?.visitasTecnicas && group.visitasTecnicas !== 'N/A')
+      const visitasGrupo = (group?.visitasTecnicas && group.visitasTecnicas !== 'N/A')
         ? group.visitasTecnicas
         : (company.visitasTecnicas && company.visitasTecnicas !== 'N/A' ? company.visitasTecnicas : 'N/A');
+      // só desta empresa (além do grupo); as visitas da empresa, quando preenchidas, valem no lugar das do grupo
+      const visitas = (company.groupId && company.visitasEmpresa) || visitasGrupo;
+      const supervisorEmpresa = (company.groupId && company.supervisorEmpresa) || '';
+      const tecnicoEmpresa = (company.groupId && company.tecnicoEmpresa) || '';
 
       return {
         ...company,
@@ -46,6 +50,8 @@ export default function ExportCompaniesModal({
         supervisor,
         tecnico,
         visitas,
+        supervisorEmpresa,
+        tecnicoEmpresa,
         region: company.region || 'Natal',
         contact: company.contact || '-',
         phone: company.phone || '-',
@@ -113,6 +119,8 @@ export default function ExportCompaniesModal({
         'Região',
         'Supervisor',
         'Técnico Responsável',
+        'Supervisor da empresa',
+        'Técnico da empresa',
         'Periodicidade de Visitas',
         'Contato',
         'Telefone',
@@ -127,6 +135,8 @@ export default function ExportCompaniesModal({
         c.region,
         c.supervisor,
         c.tecnico,
+        c.supervisorEmpresa,
+        c.tecnicoEmpresa,
         c.visitas !== 'N/A' ? `${c.visitas} dias` : 'N/A',
         c.contact,
         c.phone,
@@ -241,8 +251,9 @@ export default function ExportCompaniesModal({
         cnpj: c.cnpj || '-',
         categoria: c.categoryLabel,
         regiao: c.region || '-',
-        tecnico: c.tecnico,
-        supervisor: c.supervisor,
+        // no PDF, o da empresa vai junto do do grupo
+        tecnico: c.tecnicoEmpresa ? `${c.tecnico} + ${c.tecnicoEmpresa}` : c.tecnico,
+        supervisor: c.supervisorEmpresa ? `${c.supervisor} + ${c.supervisorEmpresa}` : c.supervisor,
         visitas: c.visitas !== 'N/A' ? `${c.visitas} d` : 'N/A',
         contato: c.contact
       }));

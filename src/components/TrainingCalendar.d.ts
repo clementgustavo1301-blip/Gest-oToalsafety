@@ -1,4 +1,4 @@
-// Tipos mínimos de TrainingCalendar.jsx para os módulos em TypeScript (hoje: src/vendas).
+// Tipos mínimos de TrainingCalendar.jsx para os módulos em TypeScript (hoje: src/totalsafety).
 import type { ReactElement } from 'react';
 
 export interface TrainingCalendarProps {

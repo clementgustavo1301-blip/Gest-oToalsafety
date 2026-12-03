@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, ClipboardList } from 'lucide-react';
 
-// initial (opcional): valores iniciais dos campos (ex.: dados da venda na aba Venda Totalsafety)
+// initial (opcional): valores iniciais dos campos (ex.: dados do Totalsafety na aba Totalsafety)
 const AddContractModal = ({ onClose, onSave, initial = {} }) => {
   const [contractNumber, setContractNumber] = useState(initial.contractNumber || '');
   const [description, setDescription] = useState(initial.description || '');

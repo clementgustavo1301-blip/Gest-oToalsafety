@@ -1,8 +1,8 @@
-// Recebe do ClickUp o card de uma venda e grava em vendas_totalsafety (aba "Venda Totalsafety").
+// Recebe do ClickUp o card de um Totalsafety e grava em totalsafety (aba "Totalsafety").
 // Só grava quando o card está "ganho" e o campo Contratação = TOTALSAFETY; o resto responde 200 "ignorado".
 // O webhook é criado no ClickUp pelo usuário e manda o CARD COMPLETO (mesmo formato do GET de tarefa);
 // aqui não se consulta o ClickUp. (Importar pelo link do card, na tela: api/clickup-importar.js, que usa o
-// mesmo gravarVenda.)
+// mesmo gravarTotalsafety.)
 //
 // Segurança — OPCIONAL (decisão do usuário, 2026-11-25: sem chave por enquanto). Sem variável configurada,
 // aceita qualquer chamada; configurando uma das duas na Vercel, passa a conferir:
@@ -70,8 +70,8 @@ export function valorCampo(campo) {
   }
 }
 
-/** Card → linha de vendas_totalsafety (sem status/empresa/contrato, que são da tela). */
-export function vendaDoCard(card) {
+/** Card → linha de totalsafety (sem status/empresa/contrato, que são da tela; sem valor — ver restritoDoCard). */
+export function totalsafetyDoCard(card) {
   const campos = new Map((card.custom_fields ?? []).map((c) => [semAcento(c.name), c]));
   const campo = (nome) => valorCampo(campos.get(semAcento(nome)));
   const descricao = card.text_content ?? card.description ?? card.markdown_description ?? '';
@@ -86,9 +86,9 @@ export function vendaDoCard(card) {
     uf: campo('Estado') ?? null,
     grau_risco: campo('Grau de Risco') != null ? String(campo('Grau de Risco')) : null,
     qtd_funcionarios: Number.isFinite(campo('Quantidade de Funcionários')) ? campo('Quantidade de Funcionários') : null,
-    valor: Number.isFinite(campo('💸 Oportunidade')) ? campo('💸 Oportunidade') : null,
     vendedores: campo('VENDEDOR') ?? [],
     escopo: descricao || null,
+    descricao_md: card.markdown_description || null,
     agendor_id: campo('Id Agendor') ?? null,
     whatsapp: campo('Whatsapp') ?? null,
     anexos_clickup: (card.attachments ?? []).map((a) => ({
@@ -98,14 +98,20 @@ export function vendaDoCard(card) {
       tamanho: a.size ?? null,
       data: a.date ?? null,
     })),
-    dados_clickup: card,
   };
+}
+
+/** Card → linha de totalsafety_restrito: valor e card bruto (a RLS só deixa Admin da Diretoria / IPA ler). */
+export function restritoDoCard(card) {
+  const campos = new Map((card.custom_fields ?? []).map((c) => [semAcento(c.name), c]));
+  const valor = valorCampo(campos.get(semAcento('💸 Oportunidade')));
+  return { valor: Number.isFinite(valor) ? valor : null, dados_clickup: card };
 }
 
 const textoStatus = (s) => (typeof s === 'object' && s ? s.status : s);
 
-/** É venda Totalsafety ganha? */
-export function ehVendaTotalsafety(card) {
+/** É contrato Totalsafety ganho? */
+export function ehTotalsafety(card) {
   const ganho = semAcento(textoStatus(card.status)) === 'ganho';
   const contratacao = (card.custom_fields ?? []).find((c) => semAcento(c.name) === 'contratacao');
   return ganho && semAcento(valorCampo(contratacao)) === 'totalsafety';
@@ -125,19 +131,20 @@ export function supabaseServico(env = process.env) {
 }
 
 /**
- * Grava a venda do card (upsert pelo id do card: chegando de novo, atualiza os dados do ClickUp e mantém
+ * Grava o Totalsafety do card (upsert pelo id do card: chegando de novo, atualiza os dados do ClickUp e mantém
  * status/empresa/contrato da tela) e liga à empresa do sistema pelo CNPJ, se ainda não tiver empresa.
  * Devolve { id, nova } ou lança erro.
  */
-export async function gravarVenda(sb, card) {
-  const venda = vendaDoCard(card);
-  const { data: antes } = await sb.from('vendas_totalsafety').select('id').eq('clickup_task_id', venda.clickup_task_id).maybeSingle();
-  const { data, error } = await sb.from('vendas_totalsafety').upsert(venda, { onConflict: 'clickup_task_id' }).select('id').single();
+export async function gravarTotalsafety(sb, card) {
+  const registro = totalsafetyDoCard(card);
+  const { data: antes } = await sb.from('totalsafety').select('id').eq('clickup_task_id', registro.clickup_task_id).maybeSingle();
+  const { data, error } = await sb.from('totalsafety').upsert(registro, { onConflict: 'clickup_task_id' }).select('id').single();
   if (error) throw new Error(error.message);
-  if (venda.cnpj) {
-    const { data: empresa } = await sb.from('companies').select('id').eq('cnpj', venda.cnpj).maybeSingle();
-    if (empresa) await sb.from('vendas_totalsafety').update({ company_id: empresa.id }).eq('id', data.id).is('company_id', null);
-  }
+  const { error: erroRestrito } = await sb
+    .from('totalsafety_restrito')
+    .upsert({ totalsafety_id: data.id, ...restritoDoCard(card) }, { onConflict: 'totalsafety_id' });
+  if (erroRestrito) throw new Error(erroRestrito.message);
+  // grupo e empresas são ligados à mão na tela (o CNPJ do card só vira sugestão lá)
   return { id: data.id, nova: !antes };
 }
 
@@ -154,16 +161,16 @@ export async function POST(request) {
   }
   if (!card?.id || !Array.isArray(card.custom_fields))
     return resposta(400, { ok: false, erro: 'O corpo precisa ser o card completo do ClickUp (id e custom_fields)' });
-  if (!ehVendaTotalsafety(card)) return resposta(200, { ok: true, ignorado: true, motivo: 'não é venda Totalsafety ganha' });
+  if (!ehTotalsafety(card)) return resposta(200, { ok: true, ignorado: true, motivo: 'não é contrato Totalsafety ganho' });
 
   const sb = supabaseServico();
   if (!sb) return resposta(500, { ok: false, erro: 'Supabase sem configuração no servidor' });
   try {
-    const { id } = await gravarVenda(sb, card);
-    return resposta(200, { ok: true, venda_id: id });
+    const { id } = await gravarTotalsafety(sb, card);
+    return resposta(200, { ok: true, totalsafety_id: id });
   } catch (e) {
     console.error('clickup-webhook:', e.message);
-    return resposta(500, { ok: false, erro: 'Falha ao gravar a venda' });
+    return resposta(500, { ok: false, erro: 'Falha ao gravar o contrato Totalsafety' });
   }
 }
 

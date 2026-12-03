@@ -1,5 +1,5 @@
 /**
- * Visualizador de arquivo dentro da aba Venda Totalsafety: abre PDF (leitor do próprio navegador — zoom,
+ * Visualizador de arquivo dentro da aba Totalsafety: abre PDF (leitor do próprio navegador — zoom,
  * imprimir, baixar) e imagem numa janela, sem sair da tela. Outros tipos ficam com "Abrir em nova aba".
  * Usa as classes de janela do sistema (modal-overlay / modal-content / modal-header).
  *
@@ -38,12 +38,12 @@ function Janela({ arquivo, fechar }: { arquivo: ArquivoAberto; fechar: () => voi
 
   return (
     <div className="modal-overlay" onClick={fechar}>
-      <div className="modal-content vendas-visualizador" role="dialog" aria-modal="true" aria-label={arquivo.nome} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-content totalsafety-visualizador" role="dialog" aria-modal="true" aria-label={arquivo.nome} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <span className="vendas-visualizador-nome">
+          <span className="totalsafety-visualizador-nome">
             <FileText size={16} /> {arquivo.nome}
           </span>
-          <span className="vendas-botoes">
+          <span className="totalsafety-botoes">
             <a className="btn btn-secondary" href={arquivo.url} target="_blank" rel="noreferrer">
               <ExternalLink size={14} /> Abrir em nova aba
             </a>
@@ -53,9 +53,9 @@ function Janela({ arquivo, fechar }: { arquivo: ArquivoAberto; fechar: () => voi
           </span>
         </div>
         {tipo === 'pdf' ? (
-          <iframe className="vendas-visualizador-corpo" src={arquivo.url} title={arquivo.nome} />
+          <iframe className="totalsafety-visualizador-corpo" src={arquivo.url} title={arquivo.nome} />
         ) : (
-          <div className="vendas-visualizador-corpo vendas-visualizador-imagem">
+          <div className="totalsafety-visualizador-corpo totalsafety-visualizador-imagem">
             <img src={arquivo.url} alt={arquivo.nome} />
           </div>
         )}
