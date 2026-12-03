@@ -21,6 +21,7 @@ import TrainingCalendar from '../components/TrainingCalendar';
 import DeliverablesViewer from '../components/DeliverablesViewer';
 import CompanyChat from '../components/CompanyChat';
 import AddDeliverableModal from '../components/AddDeliverableModal';
+import AddRevisionModal, { isPgrOrPcmso } from '../components/AddRevisionModal';
 import EditDeliverableModal from '../components/EditDeliverableModal';
 import EditCompanyModal from '../components/EditCompanyModal';
 import {
@@ -59,6 +60,7 @@ const CompanyDetailsPage = () => {
   const [showDeliverableModal, setShowDeliverableModal] = useState(false);
   const [deliverableModalMode, setDeliverableModalMode] = useState('single');
   const [editingDeliverable, setEditingDeliverable] = useState(null);
+  const [revisingDeliverable, setRevisingDeliverable] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [chatSummary, setChatSummary] = useState({ totalCount: 0, unreadCount: 0, tableMissing: false });
   const [showS2210Form, setShowS2210Form] = useState(false);
@@ -181,6 +183,12 @@ const CompanyDetailsPage = () => {
     await updateDeliverable(id, updates);
     await loadData(false);
     setEditingDeliverable(null);
+  };
+
+  const handleSaveRevision = async (id, updates) => {
+    await updateDeliverable(id, updates);
+    await loadData(false);
+    setRevisingDeliverable(null);
   };
 
   const handleEditCompany = async (id, updates) => {
@@ -994,9 +1002,16 @@ const CompanyDetailsPage = () => {
                               </strong>
                             </span>
                           )}
+                          {prog.ultimaRevisao && (
+                            <span>
+                              Última Revisão: <strong style={{ color: 'var(--primary)' }}>
+                                {new Date(prog.ultimaRevisao).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
+                              </strong>
+                            </span>
+                          )}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                         <span style={{
                           fontSize: '0.75rem', padding: '0.2rem 0.6rem',
                           borderRadius: '1rem', backgroundColor: timing.bg,
@@ -1017,6 +1032,21 @@ const CompanyDetailsPage = () => {
                             title="Baixar Anexo"
                           >
                             <FileText size={14} />
+                          </button>
+                        )}
+                        {isPgrOrPcmso(prog) && (
+                          <button
+                            type="button"
+                            onClick={() => setRevisingDeliverable(prog)}
+                            style={{
+                              display: 'flex', alignItems: 'center', gap: '0.2rem',
+                              padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-md)',
+                              backgroundColor: 'transparent', border: '1px solid var(--border)',
+                              fontSize: '0.75rem', color: 'var(--primary)', fontWeight: '500', cursor: 'pointer'
+                            }}
+                            title="Registrar revisão e atualizar nova validade"
+                          >
+                            + Revisão
                           </button>
                         )}
                         <button
@@ -1075,6 +1105,14 @@ const CompanyDetailsPage = () => {
           companyId={companyId}
           onClose={() => setEditingDeliverable(null)}
           onSave={handleUpdateDeliverable}
+        />
+      )}
+
+      {revisingDeliverable && (
+        <AddRevisionModal
+          deliverable={revisingDeliverable}
+          onClose={() => setRevisingDeliverable(null)}
+          onSave={handleSaveRevision}
         />
       )}
 

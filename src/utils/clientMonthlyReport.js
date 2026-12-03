@@ -292,7 +292,15 @@ export function filterClientReportData({
     });
   }
 
+  const fmtIsoBR = (isoVal) => {
+    if (!isoVal) return '-';
+    const s = String(isoVal).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10).split('-').reverse().join('/');
+    return '-';
+  };
+
   let deliverableRows = [];
+  const programRevisionsInPeriod = [];
   if (includeDeliverables) {
     deliverableRows = buildReportRows({
       deliverables,
@@ -304,10 +312,56 @@ export function filterClientReportData({
       includeInactive: false,
     })
       .filter((r) => targetCompanyIds.has(r.companyId) && (r.situation.key === 'entregue' || r.situation.isDelivered))
-      .map((r) => ({
-        ...r,
-        clientStatusLabel: r.situation.key === 'a_vencer' ? 'Entregue / Vigente' : 'Entregue',
-      }));
+      .map((r) => {
+        const raw = r.raw || {};
+        const revs = Array.isArray(raw.revisions) ? [...raw.revisions] : [];
+        if (raw.ultimaRevisao && !revs.some((ev) => ev?.date === raw.ultimaRevisao)) {
+          revs.push({
+            date: raw.ultimaRevisao,
+            newValidityDate: raw.validityDate || (r.validity?.date ? r.validity.date.toISOString().slice(0, 10) : null),
+            notes: '',
+          });
+        }
+        revs.sort((a, b) => String(b?.date || '').localeCompare(String(a?.date || '')));
+
+        const revisionsInPeriod = revs.filter((ev) => ev?.date && ev.date >= rangeStart && ev.date <= rangeEnd);
+        const latestRevision = revs[0] || null;
+        const hasRevisionInPeriod = revisionsInPeriod.length > 0;
+
+        let revisionDisplay = '-';
+        if (hasRevisionInPeriod) {
+          const ev = revisionsInPeriod[0];
+          revisionDisplay = `Revisão em ${fmtIsoBR(ev.date)}${ev.notes ? ` (${ev.notes})` : ''}`;
+        } else if (latestRevision?.date) {
+          revisionDisplay = `Últ. revisão: ${fmtIsoBR(latestRevision.date)}`;
+        }
+
+        if ((r.docKey === 'pgr' || r.docKey === 'pcmso') && hasRevisionInPeriod) {
+          revisionsInPeriod.forEach((ev) => {
+            const valIso = ev.newValidityDate || raw.validityDate || (r.validity?.date ? r.validity.date.toISOString().slice(0, 10) : '');
+            programRevisionsInPeriod.push({
+              companyId: r.companyId,
+              companyName: r.companyName,
+              docKey: r.docKey,
+              programTitle: r.title,
+              revisionDate: ev.date,
+              revisionDateBR: fmtIsoBR(ev.date),
+              newValidityDate: valIso || null,
+              newValidityBR: fmtIsoBR(valIso),
+              notes: ev.notes || '',
+            });
+          });
+        }
+
+        return {
+          ...r,
+          clientStatusLabel: 'Em Vigência',
+          hasRevisionInPeriod,
+          revisionsInPeriod,
+          latestRevision,
+          revisionDisplay,
+        };
+      });
   }
 
   return {
@@ -325,6 +379,7 @@ export function filterClientReportData({
     esocialS2240Rows,
     esocialS2210Rows,
     deliverableRows,
+    programRevisionsInPeriod,
   };
 }
 
@@ -394,8 +449,8 @@ export async function generateClientMonthlyReport(params) {
     : [{ width: 40 }, { width: 20 }, { width: 26 }];
 
   if (includeDeliverables) {
-    summaryHeaders.push('Programas/Laudos Entregues');
-    summaryCols.push({ width: 24 });
+    summaryHeaders.push('Programas/Laudos em Vigência');
+    summaryCols.push({ width: 26 });
   }
   if (includeCalendar && includeTrainings) {
     summaryHeaders.push('Treinamentos');
@@ -599,16 +654,16 @@ export async function generateClientMonthlyReport(params) {
     });
   }
 
-  // 4. Aba Programas e Laudos (somente entregues/vigentes)
+  // 4. Aba Programas e Laudos (em vigência e revisões)
   if (includeDeliverables && deliverableRows.length > 0) {
     const delivCols = [
       { h: 'Empresa', w: 40 },
       { h: 'Tipo', w: 12 },
       { h: 'Documento', w: 32 },
-      { h: 'Status', w: 20 },
+      { h: 'Status', w: 18 },
       { h: 'Data de Emissão', w: 16 },
       { h: 'Validade', w: 15 },
-      { h: 'Situação', w: 22 },
+      { h: 'Revisão', w: 34 },
     ];
     const delivHead = headerBlock(`Programas e Laudos — ${scopeTitle}`, subtitle, delivCols.length);
     const delivHeaderRow = delivHead.rows.length + 1;
@@ -619,10 +674,10 @@ export async function generateClientMonthlyReport(params) {
         { v: r.companyName, s: S.CELL },
         { v: r.typeLabel, s: S.CENTER },
         { v: r.title, s: S.CELL },
-        { v: r.clientStatusLabel || 'Entregue', s: S.STATUS_GREEN },
+        { v: r.clientStatusLabel || 'Em Vigência', s: S.STATUS_GREEN },
         { v: r.emissionDate, s: S.DATE },
         { v: r.validity.date, s: S.DATE },
-        { v: r.validity.label || 'Vigente', s: S.CELL },
+        { v: r.revisionDisplay || '-', s: r.hasRevisionInPeriod ? S.STATUS_BLUE : S.CELL },
       ]),
     ];
 

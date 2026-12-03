@@ -328,6 +328,7 @@ function mapDeliverable(row) {
     validityDate: pcaPprAet ? null : row.validity_date,
     deliveredDate: row.delivered_date,
     ultimaRevisao: row.ultima_revisao,
+    revisions: Array.isArray(row.revisions) ? row.revisions : [],
     fileName: row.file_name,
     reason: row.reason,
     description: row.description,
@@ -1403,6 +1404,7 @@ export async function updateDeliverable(deliverableId, updates) {
     snakeUpdates.validity_date = updates.validityDate;
   }
   if (updates.ultimaRevisao !== undefined) snakeUpdates.ultima_revisao = updates.ultimaRevisao;
+  if (updates.revisions !== undefined) snakeUpdates.revisions = Array.isArray(updates.revisions) ? updates.revisions : [];
   if (updates.status !== undefined) {
     snakeUpdates.status = (targetIsPcaPprAet && updates.status === 'pendente') ? 'nao_se_aplica' : updates.status;
   }
@@ -1415,6 +1417,7 @@ export async function updateDeliverable(deliverableId, updates) {
   if (error && error.message && (error.message.includes('column') || error.code === 'PGRST204')) {
     const safeUpdates = { ...snakeUpdates };
     delete safeUpdates.data_emissao;
+    delete safeUpdates.revisions;
     const fbRes = await supabase.from('deliverables').update(safeUpdates).eq('id', deliverableId).select().single();
     data = fbRes.data;
     error = fbRes.error;

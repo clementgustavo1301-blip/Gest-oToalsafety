@@ -139,7 +139,7 @@ function drawEmptyNotice(doc, y, message, tone = 'neutral') {
 
 function getStatusCellStyle(rawText) {
   const norm = String(rawText || '').toLowerCase();
-  if (norm.includes('conclu') || norm.includes('enviado') || norm.includes('feito') || norm.includes('entregue')) {
+  if (norm.includes('conclu') || norm.includes('enviado') || norm.includes('feito') || norm.includes('entregue') || norm.includes('vig')) {
     return { textColor: COLORS.green, fillColor: COLORS.greenBgBadge, fontStyle: 'bold' };
   }
   if (norm.includes('vencid') || norm.includes('nao feito') || norm.includes('não feito')) {
@@ -165,6 +165,7 @@ export async function generateClientMonthlyReportPdf(params) {
     esocialS2240Rows,
     esocialS2210Rows,
     deliverableRows,
+    programRevisionsInPeriod = [],
   } = data;
 
   const {
@@ -355,7 +356,9 @@ export async function generateClientMonthlyReportPdf(params) {
     kpiCards.push({
       label: 'PROGRAMAS E LAUDOS',
       value: String(deliverableRows.length),
-      sub: 'Entregues e vigentes',
+      sub: programRevisionsInPeriod.length > 0
+        ? `Em vigência | ${programRevisionsInPeriod.length} revisão(ões)`
+        : 'Em vigência',
       accent: COLORS.green,
     });
   }
@@ -729,10 +732,47 @@ export async function generateClientMonthlyReportPdf(params) {
   }
 
   // =========================================================================
-  // 7. SEÇÃO 4 — PROGRAMAS E LAUDOS (SOMENTE ENTREGUES / VIGENTES)
+  // 7. SEÇÃO 4 — PROGRAMAS E LAUDOS (EM VIGÊNCIA E REVISÕES)
   // =========================================================================
   if (includeDeliverables && deliverableRows.length > 0) {
     y = drawSectionHeader(doc, y, 'Programas e Laudos Técnicos (PGR, PCMSO, LTCAT, LI, LP)', `${deliverableRows.length} doc(s)`, COLORS.green);
+
+    if (programRevisionsInPeriod.length > 0) {
+      const revLines = programRevisionsInPeriod.map((rev) => {
+        const compSuffix = isMultiCompany ? ` (${rev.companyName})` : '';
+        const valSuffix = rev.newValidityBR && rev.newValidityBR !== '-' ? ` - Nova validade: ${rev.newValidityBR}` : '';
+        const noteSuffix = rev.notes ? ` | ${rev.notes}` : '';
+        return safePdfText(`${rev.programTitle}${compSuffix}: revisado em ${rev.revisionDateBR}${valSuffix}${noteSuffix}`);
+      });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      const wrappedLines = [];
+      revLines.forEach((line) => {
+        wrappedLines.push(...doc.splitTextToSize(`- ${line}`, contentWidth - 10));
+      });
+      const boxH = 8 + (wrappedLines.length * 4.1);
+      y = ensureSpace(doc, y, boxH + 4);
+
+      doc.setFillColor(...COLORS.blueBgBadge);
+      doc.setDrawColor(...COLORS.blue);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(PAGE_MARGIN_X, y, contentWidth, boxH, 1.8, 1.8, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.8);
+      doc.setTextColor(...COLORS.blue);
+      doc.text('Revisões registradas no período:', PAGE_MARGIN_X + 4, y + 5.2);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.6);
+      doc.setTextColor(...COLORS.slate900);
+      wrappedLines.forEach((wLine, idx) => {
+        doc.text(wLine, PAGE_MARGIN_X + 4, y + 9.8 + (idx * 4.1));
+      });
+
+      y += boxH + 4;
+    }
 
     const delivColumns = isMultiCompany
       ? [
@@ -741,7 +781,7 @@ export async function generateClientMonthlyReportPdf(params) {
           { header: 'Documento', dataKey: 'documento' },
           { header: 'Emissão', dataKey: 'emissao' },
           { header: 'Validade', dataKey: 'validade' },
-          { header: 'Situação', dataKey: 'situacao' },
+          { header: 'Revisão', dataKey: 'revisao' },
           { header: 'Status', dataKey: 'status' },
         ]
       : [
@@ -749,7 +789,7 @@ export async function generateClientMonthlyReportPdf(params) {
           { header: 'Documento', dataKey: 'documento' },
           { header: 'Emissão', dataKey: 'emissao' },
           { header: 'Validade', dataKey: 'validade' },
-          { header: 'Situação', dataKey: 'situacao' },
+          { header: 'Revisão', dataKey: 'revisao' },
           { header: 'Status', dataKey: 'status' },
         ];
 
@@ -759,27 +799,28 @@ export async function generateClientMonthlyReportPdf(params) {
       documento: safePdfText(r.title),
       emissao: formatDateBR(r.emissionDate),
       validade: formatDateBR(r.validity?.date),
-      situacao: safePdfText(r.validity?.label || 'Vigente'),
-      status: safePdfText(r.clientStatusLabel || 'Entregue'),
+      revisao: safePdfText(r.revisionDisplay || '-'),
+      status: safePdfText(r.clientStatusLabel || 'Em Vigência'),
+      __hasRevInPeriod: Boolean(r.hasRevisionInPeriod),
     }));
 
     const delivColStyles = isMultiCompany
       ? {
-          0: { cellWidth: 38 },
-          1: { cellWidth: 16, halign: 'center' },
-          2: { cellWidth: 37 },
-          3: { cellWidth: 20, halign: 'center' },
-          4: { cellWidth: 20, halign: 'center' },
-          5: { cellWidth: 23 },
-          6: { cellWidth: 28, halign: 'center' },
+          0: { cellWidth: 35 },
+          1: { cellWidth: 15, halign: 'center' },
+          2: { cellWidth: 32 },
+          3: { cellWidth: 19, halign: 'center' },
+          4: { cellWidth: 19, halign: 'center' },
+          5: { cellWidth: 38 },
+          6: { cellWidth: 24, halign: 'center' },
         }
       : {
-          0: { cellWidth: 18, halign: 'center' },
-          1: { cellWidth: 52 },
-          2: { cellWidth: 22, halign: 'center' },
-          3: { cellWidth: 22, halign: 'center' },
-          4: { cellWidth: 38 },
-          5: { cellWidth: 30, halign: 'center' },
+          0: { cellWidth: 17, halign: 'center' },
+          1: { cellWidth: 46 },
+          2: { cellWidth: 21, halign: 'center' },
+          3: { cellWidth: 21, halign: 'center' },
+          4: { cellWidth: 52 },
+          5: { cellWidth: 25, halign: 'center' },
         };
 
     autoTable(doc, {
@@ -808,6 +849,9 @@ export async function generateClientMonthlyReportPdf(params) {
         if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
           const stStyle = getStatusCellStyle(hookData.cell.raw);
           Object.assign(hookData.cell.styles, stStyle);
+        } else if (hookData.section === 'body' && hookData.column.dataKey === 'revisao' && hookData.row.raw?.__hasRevInPeriod) {
+          hookData.cell.styles.textColor = COLORS.blue;
+          hookData.cell.styles.fontStyle = 'bold';
         }
       },
     });
