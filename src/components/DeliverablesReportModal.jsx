@@ -872,7 +872,7 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                       style={{ width: '16px', height: '16px', accentColor: '#0d9488' }}
                     />
                     <ShieldCheck size={16} color="#0d9488" />
-                    Puxar informações do eSocial (Visão Geral)
+                    Puxar informações do eSocial (Visão Geral — apenas enviados)
                   </span>
                   <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#0d9488' }}>
                     {clientPreview.esocialS2240Rows.length + clientPreview.esocialS2210Rows.length} evento(s)
@@ -931,7 +931,7 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                     style={{ width: '16px', height: '16px', accentColor: '#15803d' }}
                   />
                   <FileText size={16} color="#15803d" />
-                  Incluir Programas e Laudos (PGR, PCMSO, LTCAT, LI, LP)
+                  Incluir Programas e Laudos entregues/vigentes (PGR, PCMSO, LTCAT, LI, LP)
                 </span>
                 <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#15803d' }}>
                   {clientPreview.deliverableRows.length} doc(s)

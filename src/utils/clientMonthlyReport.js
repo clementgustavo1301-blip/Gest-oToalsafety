@@ -2,7 +2,7 @@
 // Integra Entregáveis (PGR, PCMSO, LTCAT, LI, LP), Calendário (Treinamentos, Perícia Judicial,
 // Monitoramento, Visita, DDS, Mês em Cores, In Loco) e eSocial da Visão Geral (S-2240 e S-2210).
 import { buildXlsxBlob, downloadBlob, columnLetter, XLSX_STYLES as S } from './xlsxWriter';
-import { buildReportRows, REPORT_DOC_KEYS, REPORT_STATUS_KEYS } from './deliverablesReport';
+import { buildReportRows, REPORT_DOC_KEYS } from './deliverablesReport';
 import { getActivityTypeMeta, resolveActivityType, stripActivityTypeTag } from './activityTypes';
 import { parseSafeDate } from './deliverableTiming';
 
@@ -199,6 +199,7 @@ export function filterClientReportData({
       .filter((t) => {
         if (!t.companyId || !targetCompanyIds.has(t.companyId)) return false;
         if (!t.date || t.date < rangeStart || t.date > rangeEnd) return false;
+        if (t.status === 'nao_feito' || t.status === 'cancelado') return false;
         if (onlyCompletedCalendar && t.status !== 'concluido') return false;
 
         const cat = classifyCalendarCategory(t);
@@ -252,6 +253,7 @@ export function filterClientReportData({
 
         competencias.forEach((compMonth) => {
           const isSent = historySet.has(compMonth);
+          if (!isSent) return;
           esocialS2240Rows.push({
             companyId: comp.id,
             companyName: comp.name || 'N/A',
@@ -260,8 +262,8 @@ export function filterClientReportData({
             competencia: compMonth,
             periodDisplay: formatCompetenciaLabel(compMonth),
             dateObj: null,
-            status: isSent ? 'enviado' : 'pendente',
-            statusLabel: isSent ? 'Enviado' : 'Pendente',
+            status: 'enviado',
+            statusLabel: 'Enviado',
             description: 'Condições Ambientais do Trabalho - Agentes Nocivos (Visão Geral)',
           });
         });
@@ -270,9 +272,8 @@ export function filterClientReportData({
       if (includeS2210) {
         const events = Array.isArray(comp.s2210Events) ? comp.s2210Events : [];
         events
-          .filter((ev) => ev?.date && ev.date >= rangeStart && ev.date <= rangeEnd)
+          .filter((ev) => ev?.date && ev.date >= rangeStart && ev.date <= rangeEnd && ev.status === 'enviado')
           .forEach((ev) => {
-            const isSent = ev.status === 'enviado';
             esocialS2210Rows.push({
               id: ev.id,
               companyId: comp.id,
@@ -282,8 +283,8 @@ export function filterClientReportData({
               competencia: ev.date.slice(0, 7),
               periodDisplay: ev.date.split('-').reverse().join('/'),
               dateObj: parseSafeDate(ev.date),
-              status: isSent ? 'enviado' : 'pendente',
-              statusLabel: isSent ? 'Feito / Enviado' : 'Pendente',
+              status: 'enviado',
+              statusLabel: 'Feito / Enviado',
               description: ev.description || 'Comunicação de Acidente de Trabalho (Visão Geral)',
             });
           });
@@ -299,9 +300,14 @@ export function filterClientReportData({
       contracts,
       profiles,
       docKeys: REPORT_DOC_KEYS,
-      statusKeys: REPORT_STATUS_KEYS,
+      statusKeys: ['entregue', 'a_vencer'],
       includeInactive: false,
-    }).filter((r) => targetCompanyIds.has(r.companyId));
+    })
+      .filter((r) => targetCompanyIds.has(r.companyId) && (r.situation.key === 'entregue' || r.situation.isDelivered))
+      .map((r) => ({
+        ...r,
+        clientStatusLabel: r.situation.key === 'a_vencer' ? 'Entregue / Vigente' : 'Entregue',
+      }));
   }
 
   return {
@@ -376,6 +382,9 @@ export async function generateClientMonthlyReport(params) {
 
   const sheets = [];
 
+  const showS2240Col = includeEsocial && includeS2240 && esocialS2240Rows.length > 0;
+  const showS2210Col = includeEsocial && includeS2210 && esocialS2210Rows.length > 0;
+
   // 1. Aba Resumo Executivo
   const summaryHeaders = showGroupColumn
     ? ['Empresa', 'Grupo Econômico', 'CNPJ', 'Responsável Técnico']
@@ -404,11 +413,11 @@ export async function generateClientMonthlyReport(params) {
     summaryHeaders.push('Visitas / DDS / Outros');
     summaryCols.push({ width: 22 });
   }
-  if (includeEsocial && includeS2240) {
+  if (showS2240Col) {
     summaryHeaders.push('eSocial S-2240');
     summaryCols.push({ width: 18 });
   }
-  if (includeEsocial && includeS2210) {
+  if (showS2210Col) {
     summaryHeaders.push('eSocial S-2210');
     summaryCols.push({ width: 18 });
   }
@@ -417,16 +426,13 @@ export async function generateClientMonthlyReport(params) {
   const summaryHeaderRow = summaryHead.rows.length + 1;
   const summaryRows = [...summaryHead.rows, summaryHeaders.map((h) => ({ v: h, s: S.HEADER }))];
 
-  let totalDelivRegular = 0;
   let totalDelivAll = 0;
   let totalTrn = 0;
   let totalPer = 0;
   let totalMon = 0;
   let totalOut = 0;
   let totalS2240Sent = 0;
-  let totalS2240All = 0;
   let totalS2210Sent = 0;
-  let totalS2210All = 0;
 
   targetCompanies.forEach((comp) => {
     const compCal = calendarItems.filter((i) => i.companyId === comp.id);
@@ -435,22 +441,16 @@ export async function generateClientMonthlyReport(params) {
     const compMon = compCal.filter((i) => i.category === 'monitoramento').length;
     const compOut = compCal.filter((i) => i.category === 'outros').length;
     const compDeliv = deliverableRows.filter((r) => r.companyId === comp.id);
-    const compDelivOk = compDeliv.filter((r) => r.situation.key === 'entregue' || r.situation.isDelivered).length;
     const comp2240 = esocialS2240Rows.filter((r) => r.companyId === comp.id);
-    const comp2240Sent = comp2240.filter((r) => r.status === 'enviado').length;
     const comp2210 = esocialS2210Rows.filter((r) => r.companyId === comp.id);
-    const comp2210Sent = comp2210.filter((r) => r.status === 'enviado').length;
 
-    totalDelivRegular += compDelivOk;
     totalDelivAll += compDeliv.length;
     totalTrn += compTrn;
     totalPer += compPer;
     totalMon += compMon;
     totalOut += compOut;
-    totalS2240Sent += comp2240Sent;
-    totalS2240All += comp2240.length;
-    totalS2210Sent += comp2210Sent;
-    totalS2210All += comp2210.length;
+    totalS2240Sent += comp2240.length;
+    totalS2210Sent += comp2210.length;
 
     const row = showGroupColumn
       ? [
@@ -467,26 +467,26 @@ export async function generateClientMonthlyReport(params) {
 
     if (includeDeliverables) {
       row.push({
-        v: `${compDelivOk}/${compDeliv.length}`,
-        s: compDeliv.length > 0 && compDelivOk === compDeliv.length ? S.STATUS_GREEN : S.CENTER,
+        v: compDeliv.length,
+        s: compDeliv.length > 0 ? S.STATUS_GREEN : S.CENTER,
       });
     }
     if (includeCalendar && includeTrainings) row.push({ v: compTrn, s: compTrn > 0 ? S.STATUS_BLUE : S.CENTER });
     if (includeCalendar && includePericia) row.push({ v: compPer, s: compPer > 0 ? S.STATUS_BLUE : S.CENTER });
     if (includeCalendar && includeMonitoramento) row.push({ v: compMon, s: compMon > 0 ? S.STATUS_BLUE : S.CENTER });
     if (includeCalendar && includeOtherCalendar) row.push({ v: compOut, s: compOut > 0 ? S.STATUS_BLUE : S.CENTER });
-    if (includeEsocial && includeS2240) {
-      const label2240 = comp2240.length === 1 ? comp2240[0].statusLabel : `${comp2240Sent}/${comp2240.length} enviado(s)`;
+    if (showS2240Col) {
+      const label2240 = comp2240.length === 0 ? '-' : (comp2240.length === 1 ? 'Enviado' : `${comp2240.length} enviado(s)`);
       row.push({
         v: label2240,
-        s: comp2240Sent === comp2240.length && comp2240.length > 0 ? S.STATUS_GREEN : S.STATUS_AMBER,
+        s: comp2240.length > 0 ? S.STATUS_GREEN : S.CENTER,
       });
     }
-    if (includeEsocial && includeS2210) {
-      const label2210 = comp2210.length === 0 ? 'Sem eventos' : `${comp2210Sent}/${comp2210.length} enviado(s)`;
+    if (showS2210Col) {
+      const label2210 = comp2210.length === 0 ? '-' : `${comp2210.length} enviado(s)`;
       row.push({
         v: label2210,
-        s: comp2210.length === 0 ? S.STATUS_GRAY : comp2210Sent === comp2210.length ? S.STATUS_GREEN : S.STATUS_AMBER,
+        s: comp2210.length > 0 ? S.STATUS_GREEN : S.CENTER,
       });
     }
 
@@ -500,13 +500,13 @@ export async function generateClientMonthlyReport(params) {
       { v: '', s: S.GROUP },
       { v: '', s: S.TOTAL },
     ];
-    if (includeDeliverables) totalRow.push({ v: `${totalDelivRegular}/${totalDelivAll}`, s: S.TOTAL });
+    if (includeDeliverables) totalRow.push({ v: totalDelivAll, s: S.TOTAL });
     if (includeCalendar && includeTrainings) totalRow.push({ v: totalTrn, s: S.TOTAL });
     if (includeCalendar && includePericia) totalRow.push({ v: totalPer, s: S.TOTAL });
     if (includeCalendar && includeMonitoramento) totalRow.push({ v: totalMon, s: S.TOTAL });
     if (includeCalendar && includeOtherCalendar) totalRow.push({ v: totalOut, s: S.TOTAL });
-    if (includeEsocial && includeS2240) totalRow.push({ v: `${totalS2240Sent}/${totalS2240All}`, s: S.TOTAL });
-    if (includeEsocial && includeS2210) totalRow.push({ v: `${totalS2210Sent}/${totalS2210All}`, s: S.TOTAL });
+    if (showS2240Col) totalRow.push({ v: `${totalS2240Sent} enviado(s)`, s: S.TOTAL });
+    if (showS2210Col) totalRow.push({ v: `${totalS2210Sent} enviado(s)`, s: S.TOTAL });
     summaryRows.push(totalRow);
   }
 
@@ -544,7 +544,7 @@ export async function generateClientMonthlyReport(params) {
         { v: item.title, s: S.CELL },
         {
           v: item.statusLabel,
-          s: item.statusKey === 'concluido' ? S.STATUS_GREEN : item.statusKey === 'nao_feito' ? S.STATUS_RED : S.STATUS_AMBER,
+          s: item.statusKey === 'concluido' ? S.STATUS_GREEN : S.STATUS_AMBER,
         },
         { v: item.responsible, s: S.CELL },
         { v: item.description, s: S.CELL },
@@ -561,8 +561,8 @@ export async function generateClientMonthlyReport(params) {
     });
   }
 
-  // 3. Aba eSocial (S-2240 e S-2210)
-  if (includeEsocial && (includeS2240 || includeS2210)) {
+  // 3. Aba eSocial (S-2240 e S-2210 — somente eventos enviados)
+  if (includeEsocial && (esocialS2240Rows.length > 0 || esocialS2210Rows.length > 0)) {
     const combinedEsocial = [...esocialS2240Rows, ...esocialS2210Rows].sort((a, b) =>
       collator.compare(a.companyName, b.companyName) || collator.compare(a.eventType, b.eventType)
     );
@@ -584,7 +584,7 @@ export async function generateClientMonthlyReport(params) {
         { v: r.cnpj, s: S.CELL },
         { v: r.eventType, s: S.CELL },
         { v: r.dateObj || r.periodDisplay, s: r.dateObj ? S.DATE : S.CENTER },
-        { v: r.statusLabel, s: r.status === 'enviado' ? S.STATUS_GREEN : S.STATUS_AMBER },
+        { v: r.statusLabel, s: S.STATUS_GREEN },
         { v: r.description, s: S.CELL },
       ]),
     ];
@@ -599,13 +599,13 @@ export async function generateClientMonthlyReport(params) {
     });
   }
 
-  // 4. Aba Programas e Laudos
-  if (includeDeliverables) {
+  // 4. Aba Programas e Laudos (somente entregues/vigentes)
+  if (includeDeliverables && deliverableRows.length > 0) {
     const delivCols = [
       { h: 'Empresa', w: 40 },
       { h: 'Tipo', w: 12 },
       { h: 'Documento', w: 32 },
-      { h: 'Status', w: 18 },
+      { h: 'Status', w: 20 },
       { h: 'Data de Emissão', w: 16 },
       { h: 'Validade', w: 15 },
       { h: 'Situação', w: 22 },
@@ -619,13 +619,10 @@ export async function generateClientMonthlyReport(params) {
         { v: r.companyName, s: S.CELL },
         { v: r.typeLabel, s: S.CENTER },
         { v: r.title, s: S.CELL },
-        {
-          v: r.situation.label,
-          s: r.situation.key === 'entregue' ? S.STATUS_GREEN : r.situation.key === 'vencido' ? S.STATUS_RED : S.STATUS_AMBER,
-        },
+        { v: r.clientStatusLabel || 'Entregue', s: S.STATUS_GREEN },
         { v: r.emissionDate, s: S.DATE },
         { v: r.validity.date, s: S.DATE },
-        { v: r.validity.label, s: S.CELL },
+        { v: r.validity.label || 'Vigente', s: S.CELL },
       ]),
     ];
 

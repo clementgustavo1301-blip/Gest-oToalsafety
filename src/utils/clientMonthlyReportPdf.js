@@ -351,35 +351,31 @@ export async function generateClientMonthlyReportPdf(params) {
       accent: COLORS.blue,
     });
   }
-  if (includeDeliverables) {
-    const delivOk = deliverableRows.filter((r) => r.situation.key === 'entregue' || r.situation.isDelivered).length;
-    const delivExpired = deliverableRows.filter((r) => r.situation.key === 'vencido').length;
+  if (includeDeliverables && deliverableRows.length > 0) {
     kpiCards.push({
       label: 'PROGRAMAS E LAUDOS',
-      value: `${delivOk}/${deliverableRows.length}`,
-      sub: delivExpired > 0 ? `${delivExpired} vencido(s)` : 'Entregues / vigentes',
-      accent: delivExpired > 0 ? COLORS.amber : COLORS.green,
+      value: String(deliverableRows.length),
+      sub: 'Entregues e vigentes',
+      accent: COLORS.green,
     });
   }
-  if (includeEsocial && includeS2240) {
-    const s2240Sent = esocialS2240Rows.filter((r) => r.status === 'enviado').length;
+  if (includeEsocial && includeS2240 && esocialS2240Rows.length > 0) {
     const value2240 = esocialS2240Rows.length === 1
-      ? esocialS2240Rows[0].statusLabel
-      : `${s2240Sent}/${esocialS2240Rows.length}`;
+      ? 'Enviado'
+      : `${esocialS2240Rows.length} enviado(s)`;
     kpiCards.push({
       label: 'ESOCIAL S-2240',
       value: safePdfText(value2240),
-      sub: esocialS2240Rows.length === 1 ? esocialS2240Rows[0].periodDisplay : `${s2240Sent} enviado(s)`,
-      accent: s2240Sent === esocialS2240Rows.length && esocialS2240Rows.length > 0 ? COLORS.teal : COLORS.amber,
+      sub: esocialS2240Rows.length === 1 ? esocialS2240Rows[0].periodDisplay : 'Competências enviadas',
+      accent: COLORS.teal,
     });
   }
-  if (includeEsocial && includeS2210) {
-    const s2210Sent = esocialS2210Rows.filter((r) => r.status === 'enviado').length;
+  if (includeEsocial && includeS2210 && esocialS2210Rows.length > 0) {
     kpiCards.push({
       label: 'ESOCIAL S-2210 (CAT)',
-      value: esocialS2210Rows.length === 0 ? '0 eventos' : `${s2210Sent}/${esocialS2210Rows.length}`,
-      sub: esocialS2210Rows.length === 0 ? 'Sem ocorrências no período' : 'Eventos registrados',
-      accent: esocialS2210Rows.length === 0 || s2210Sent === esocialS2210Rows.length ? COLORS.teal : COLORS.amber,
+      value: `${esocialS2210Rows.length} enviado(s)`,
+      sub: 'Eventos enviados no período',
+      accent: COLORS.teal,
     });
   }
 
@@ -425,6 +421,9 @@ export async function generateClientMonthlyReportPdf(params) {
     y = drawSectionHeader(doc, y, 'Resumo Consolidado por Empresa', `${targetCompanies.length} empresas`, COLORS.petrol);
 
     const showGroupCol = !selectedGroup;
+    const showS2240Col = includeEsocial && includeS2240 && esocialS2240Rows.length > 0;
+    const showS2210Col = includeEsocial && includeS2210 && esocialS2210Rows.length > 0;
+
     const summaryCols = [{ header: 'Empresa', dataKey: 'empresa' }];
     if (showGroupCol) summaryCols.push({ header: 'Grupo', dataKey: 'grupo' });
     if (includeDeliverables) summaryCols.push({ header: 'Prog./Laudos', dataKey: 'prog' });
@@ -432,19 +431,16 @@ export async function generateClientMonthlyReportPdf(params) {
     if (includeCalendar && includePericia) summaryCols.push({ header: 'Perícia', dataKey: 'per' });
     if (includeCalendar && includeMonitoramento) summaryCols.push({ header: 'Monit.', dataKey: 'mon' });
     if (includeCalendar && includeOtherCalendar) summaryCols.push({ header: 'Outros', dataKey: 'out' });
-    if (includeEsocial && includeS2240) summaryCols.push({ header: 'S-2240', dataKey: 's2240' });
-    if (includeEsocial && includeS2210) summaryCols.push({ header: 'S-2210', dataKey: 's2210' });
+    if (showS2240Col) summaryCols.push({ header: 'S-2240', dataKey: 's2240' });
+    if (showS2210Col) summaryCols.push({ header: 'S-2210', dataKey: 's2210' });
 
-    let totDelivOk = 0;
     let totDelivAll = 0;
     let totTrn = 0;
     let totPer = 0;
     let totMon = 0;
     let totOut = 0;
     let tot2240Ok = 0;
-    let tot2240All = 0;
     let tot2210Ok = 0;
-    let tot2210All = 0;
 
     const summaryRows = targetCompanies.map((comp) => {
       const compCal = calendarItems.filter((i) => i.companyId === comp.id);
@@ -453,46 +449,40 @@ export async function generateClientMonthlyReportPdf(params) {
       const compMon = compCal.filter((i) => i.category === 'monitoramento').length;
       const compOut = compCal.filter((i) => i.category === 'outros').length;
       const compDeliv = deliverableRows.filter((r) => r.companyId === comp.id);
-      const compDelivOk = compDeliv.filter((r) => r.situation.key === 'entregue' || r.situation.isDelivered).length;
       const comp2240 = esocialS2240Rows.filter((r) => r.companyId === comp.id);
-      const comp2240Ok = comp2240.filter((r) => r.status === 'enviado').length;
       const comp2210 = esocialS2210Rows.filter((r) => r.companyId === comp.id);
-      const comp2210Ok = comp2210.filter((r) => r.status === 'enviado').length;
 
-      totDelivOk += compDelivOk;
       totDelivAll += compDeliv.length;
       totTrn += compTrn;
       totPer += compPer;
       totMon += compMon;
       totOut += compOut;
-      tot2240Ok += comp2240Ok;
-      tot2240All += comp2240.length;
-      tot2210Ok += comp2210Ok;
-      tot2210All += comp2210.length;
+      tot2240Ok += comp2240.length;
+      tot2210Ok += comp2210.length;
 
       return {
         empresa: safePdfText(comp.name || 'N/A'),
         grupo: safePdfText(comp.groupName || 'Sem Grupo'),
-        prog: `${compDelivOk}/${compDeliv.length}`,
+        prog: String(compDeliv.length),
         trn: String(compTrn),
         per: String(compPer),
         mon: String(compMon),
         out: String(compOut),
-        s2240: comp2240.length === 1 ? safePdfText(comp2240[0].statusLabel) : `${comp2240Ok}/${comp2240.length}`,
-        s2210: comp2210.length === 0 ? 'Sem ev.' : `${comp2210Ok}/${comp2210.length}`,
+        s2240: comp2240.length > 0 ? (comp2240.length === 1 ? 'Enviado' : `${comp2240.length} env.`) : '-',
+        s2210: comp2210.length > 0 ? `${comp2210.length} env.` : '-',
       };
     });
 
     summaryRows.push({
       empresa: `TOTAL GERAL (${targetCompanies.length} empresas)`,
       grupo: '-',
-      prog: `${totDelivOk}/${totDelivAll}`,
+      prog: String(totDelivAll),
       trn: String(totTrn),
       per: String(totPer),
       mon: String(totMon),
       out: String(totOut),
-      s2240: `${tot2240Ok}/${tot2240All}`,
-      s2210: `${tot2210Ok}/${tot2210All}`,
+      s2240: `${tot2240Ok} env.`,
+      s2210: `${tot2210Ok} env.`,
       __isTotal: true,
     });
 
@@ -658,190 +648,171 @@ export async function generateClientMonthlyReportPdf(params) {
   }
 
   // =========================================================================
-  // 6. SEÇÃO 3 — EVENTOS ESOCIAL (S-2240 E S-2210)
+  // 6. SEÇÃO 3 — EVENTOS ESOCIAL (SOMENTE S-2240 E S-2210 EFETIVAMENTE FEITOS)
   // =========================================================================
-  if (includeEsocial && (includeS2240 || includeS2210)) {
+  if (includeEsocial && (esocialS2240Rows.length > 0 || esocialS2210Rows.length > 0)) {
     const combinedEsocial = [...esocialS2240Rows, ...esocialS2210Rows].sort((a, b) =>
       collator.compare(a.companyName, b.companyName) || collator.compare(a.eventType, b.eventType)
     );
 
-    y = drawSectionHeader(doc, y, 'Conformidade eSocial (Visão Geral)', `${combinedEsocial.length} registro(s)`, COLORS.teal);
+    y = drawSectionHeader(doc, y, 'Conformidade eSocial (Visão Geral)', `${combinedEsocial.length} enviado(s)`, COLORS.teal);
 
-    if (combinedEsocial.length > 0) {
-      const esoColumns = isMultiCompany
-        ? [
-            { header: 'Empresa', dataKey: 'empresa' },
-            { header: 'Evento eSocial', dataKey: 'evento' },
-            { header: 'Competência / Data', dataKey: 'periodo' },
-            { header: 'Descrição / Detalhes', dataKey: 'descricao' },
-            { header: 'Status', dataKey: 'status' },
-          ]
-        : [
-            { header: 'Evento eSocial', dataKey: 'evento' },
-            { header: 'Competência / Data', dataKey: 'periodo' },
-            { header: 'Descrição / Detalhes', dataKey: 'descricao' },
-            { header: 'Status', dataKey: 'status' },
-          ];
+    const esoColumns = isMultiCompany
+      ? [
+          { header: 'Empresa', dataKey: 'empresa' },
+          { header: 'Evento eSocial', dataKey: 'evento' },
+          { header: 'Competência / Data', dataKey: 'periodo' },
+          { header: 'Descrição / Detalhes', dataKey: 'descricao' },
+          { header: 'Status', dataKey: 'status' },
+        ]
+      : [
+          { header: 'Evento eSocial', dataKey: 'evento' },
+          { header: 'Competência / Data', dataKey: 'periodo' },
+          { header: 'Descrição / Detalhes', dataKey: 'descricao' },
+          { header: 'Status', dataKey: 'status' },
+        ];
 
-      const esoBody = combinedEsocial.map((r) => ({
-        empresa: safePdfText(r.companyName),
-        evento: safePdfText(r.eventType),
-        periodo: safePdfText(r.periodDisplay),
-        descricao: safePdfText(r.description),
-        status: safePdfText(r.statusLabel),
-      }));
+    const esoBody = combinedEsocial.map((r) => ({
+      empresa: safePdfText(r.companyName),
+      evento: safePdfText(r.eventType),
+      periodo: safePdfText(r.periodDisplay),
+      descricao: safePdfText(r.description),
+      status: safePdfText(r.statusLabel),
+    }));
 
-      const esoColStyles = isMultiCompany
-        ? {
-            0: { cellWidth: 44 },
-            1: { cellWidth: 31, fontStyle: 'bold' },
-            2: { cellWidth: 28, halign: 'center' },
-            3: { cellWidth: 55 },
-            4: { cellWidth: 24, halign: 'center' },
-          }
-        : {
-            0: { cellWidth: 36, fontStyle: 'bold' },
-            1: { cellWidth: 32, halign: 'center' },
-            2: { cellWidth: 86 },
-            3: { cellWidth: 28, halign: 'center' },
-          };
+    const esoColStyles = isMultiCompany
+      ? {
+          0: { cellWidth: 44 },
+          1: { cellWidth: 31, fontStyle: 'bold' },
+          2: { cellWidth: 28, halign: 'center' },
+          3: { cellWidth: 55 },
+          4: { cellWidth: 24, halign: 'center' },
+        }
+      : {
+          0: { cellWidth: 36, fontStyle: 'bold' },
+          1: { cellWidth: 32, halign: 'center' },
+          2: { cellWidth: 86 },
+          3: { cellWidth: 28, halign: 'center' },
+        };
 
-      autoTable(doc, {
-        startY: y,
-        margin: tableMargin,
-        tableWidth: contentWidth,
-        columns: esoColumns,
-        body: esoBody,
-        styles: {
-          fontSize: 7.5,
-          cellPadding: 2,
-          overflow: 'linebreak',
-          textColor: COLORS.slate900,
-          lineColor: COLORS.slate200,
-          lineWidth: 0.15,
-        },
-        headStyles: {
-          fillColor: COLORS.teal,
-          textColor: [255, 255, 255],
-          fontStyle: 'bold',
-          fontSize: 7.5,
-        },
-        alternateRowStyles: { fillColor: COLORS.slate50 },
-        columnStyles: esoColStyles,
-        didParseCell: (hookData) => {
-          if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
-            const stStyle = getStatusCellStyle(hookData.cell.raw);
-            Object.assign(hookData.cell.styles, stStyle);
-          }
-        },
-      });
+    autoTable(doc, {
+      startY: y,
+      margin: tableMargin,
+      tableWidth: contentWidth,
+      columns: esoColumns,
+      body: esoBody,
+      styles: {
+        fontSize: 7.5,
+        cellPadding: 2,
+        overflow: 'linebreak',
+        textColor: COLORS.slate900,
+        lineColor: COLORS.slate200,
+        lineWidth: 0.15,
+      },
+      headStyles: {
+        fillColor: COLORS.teal,
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.5,
+      },
+      alternateRowStyles: { fillColor: COLORS.slate50 },
+      columnStyles: esoColStyles,
+      didParseCell: (hookData) => {
+        if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
+          const stStyle = getStatusCellStyle(hookData.cell.raw);
+          Object.assign(hookData.cell.styles, stStyle);
+        }
+      },
+    });
 
-      y = doc.lastAutoTable.finalY + 5;
-    } else {
-      y = drawEmptyNotice(doc, y, 'Nenhum registro de eSocial localizado para o período selecionado.');
-    }
-
-    if (includeS2210 && esocialS2210Rows.length === 0) {
-      y = drawEmptyNotice(
-        doc,
-        y,
-        'eSocial S-2210 (CAT): Nenhum evento de acidente de trabalho registrado na Visão Geral neste período.',
-        'success'
-      );
-    } else {
-      y += 2;
-    }
+    y = doc.lastAutoTable.finalY + 7;
   }
 
   // =========================================================================
-  // 7. SEÇÃO 4 — PROGRAMAS E LAUDOS
+  // 7. SEÇÃO 4 — PROGRAMAS E LAUDOS (SOMENTE ENTREGUES / VIGENTES)
   // =========================================================================
-  if (includeDeliverables) {
+  if (includeDeliverables && deliverableRows.length > 0) {
     y = drawSectionHeader(doc, y, 'Programas e Laudos Técnicos (PGR, PCMSO, LTCAT, LI, LP)', `${deliverableRows.length} doc(s)`, COLORS.green);
 
-    if (deliverableRows.length > 0) {
-      const delivColumns = isMultiCompany
-        ? [
-            { header: 'Empresa', dataKey: 'empresa' },
-            { header: 'Tipo', dataKey: 'tipo' },
-            { header: 'Documento', dataKey: 'documento' },
-            { header: 'Emissão', dataKey: 'emissao' },
-            { header: 'Validade', dataKey: 'validade' },
-            { header: 'Situação', dataKey: 'situacao' },
-            { header: 'Status', dataKey: 'status' },
-          ]
-        : [
-            { header: 'Tipo', dataKey: 'tipo' },
-            { header: 'Documento', dataKey: 'documento' },
-            { header: 'Emissão', dataKey: 'emissao' },
-            { header: 'Validade', dataKey: 'validade' },
-            { header: 'Situação', dataKey: 'situacao' },
-            { header: 'Status', dataKey: 'status' },
-          ];
+    const delivColumns = isMultiCompany
+      ? [
+          { header: 'Empresa', dataKey: 'empresa' },
+          { header: 'Tipo', dataKey: 'tipo' },
+          { header: 'Documento', dataKey: 'documento' },
+          { header: 'Emissão', dataKey: 'emissao' },
+          { header: 'Validade', dataKey: 'validade' },
+          { header: 'Situação', dataKey: 'situacao' },
+          { header: 'Status', dataKey: 'status' },
+        ]
+      : [
+          { header: 'Tipo', dataKey: 'tipo' },
+          { header: 'Documento', dataKey: 'documento' },
+          { header: 'Emissão', dataKey: 'emissao' },
+          { header: 'Validade', dataKey: 'validade' },
+          { header: 'Situação', dataKey: 'situacao' },
+          { header: 'Status', dataKey: 'status' },
+        ];
 
-      const delivBody = deliverableRows.map((r) => ({
-        empresa: safePdfText(r.companyName),
-        tipo: safePdfText(r.typeLabel),
-        documento: safePdfText(r.title),
-        emissao: formatDateBR(r.emissionDate),
-        validade: formatDateBR(r.validity?.date),
-        situacao: safePdfText(r.validity?.label || '-'),
-        status: safePdfText(r.situation?.label || '-'),
-      }));
+    const delivBody = deliverableRows.map((r) => ({
+      empresa: safePdfText(r.companyName),
+      tipo: safePdfText(r.typeLabel),
+      documento: safePdfText(r.title),
+      emissao: formatDateBR(r.emissionDate),
+      validade: formatDateBR(r.validity?.date),
+      situacao: safePdfText(r.validity?.label || 'Vigente'),
+      status: safePdfText(r.clientStatusLabel || 'Entregue'),
+    }));
 
-      const delivColStyles = isMultiCompany
-        ? {
-            0: { cellWidth: 40 },
-            1: { cellWidth: 17, halign: 'center' },
-            2: { cellWidth: 39 },
-            3: { cellWidth: 21, halign: 'center' },
-            4: { cellWidth: 21, halign: 'center' },
-            5: { cellWidth: 24 },
-            6: { cellWidth: 20, halign: 'center' },
-          }
-        : {
-            0: { cellWidth: 20, halign: 'center' },
-            1: { cellWidth: 56 },
-            2: { cellWidth: 24, halign: 'center' },
-            3: { cellWidth: 24, halign: 'center' },
-            4: { cellWidth: 34 },
-            5: { cellWidth: 24, halign: 'center' },
-          };
+    const delivColStyles = isMultiCompany
+      ? {
+          0: { cellWidth: 38 },
+          1: { cellWidth: 16, halign: 'center' },
+          2: { cellWidth: 37 },
+          3: { cellWidth: 20, halign: 'center' },
+          4: { cellWidth: 20, halign: 'center' },
+          5: { cellWidth: 23 },
+          6: { cellWidth: 28, halign: 'center' },
+        }
+      : {
+          0: { cellWidth: 18, halign: 'center' },
+          1: { cellWidth: 52 },
+          2: { cellWidth: 22, halign: 'center' },
+          3: { cellWidth: 22, halign: 'center' },
+          4: { cellWidth: 38 },
+          5: { cellWidth: 30, halign: 'center' },
+        };
 
-      autoTable(doc, {
-        startY: y,
-        margin: tableMargin,
-        tableWidth: contentWidth,
-        columns: delivColumns,
-        body: delivBody,
-        styles: {
-          fontSize: 7.4,
-          cellPadding: 2,
-          overflow: 'linebreak',
-          textColor: COLORS.slate900,
-          lineColor: COLORS.slate200,
-          lineWidth: 0.15,
-        },
-        headStyles: {
-          fillColor: COLORS.green,
-          textColor: [255, 255, 255],
-          fontStyle: 'bold',
-          fontSize: 7.5,
-        },
-        alternateRowStyles: { fillColor: COLORS.slate50 },
-        columnStyles: delivColStyles,
-        didParseCell: (hookData) => {
-          if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
-            const stStyle = getStatusCellStyle(hookData.cell.raw);
-            Object.assign(hookData.cell.styles, stStyle);
-          }
-        },
-      });
+    autoTable(doc, {
+      startY: y,
+      margin: tableMargin,
+      tableWidth: contentWidth,
+      columns: delivColumns,
+      body: delivBody,
+      styles: {
+        fontSize: 7.4,
+        cellPadding: 2,
+        overflow: 'linebreak',
+        textColor: COLORS.slate900,
+        lineColor: COLORS.slate200,
+        lineWidth: 0.15,
+      },
+      headStyles: {
+        fillColor: COLORS.green,
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.5,
+      },
+      alternateRowStyles: { fillColor: COLORS.slate50 },
+      columnStyles: delivColStyles,
+      didParseCell: (hookData) => {
+        if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
+          const stStyle = getStatusCellStyle(hookData.cell.raw);
+          Object.assign(hookData.cell.styles, stStyle);
+        }
+      },
+    });
 
-      y = doc.lastAutoTable.finalY + 7;
-    } else {
-      y = drawEmptyNotice(doc, y, 'Nenhum programa ou laudo encontrado para os filtros selecionados.');
-    }
+    y = doc.lastAutoTable.finalY + 7;
   }
 
   // =========================================================================
