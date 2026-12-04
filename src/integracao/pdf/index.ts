@@ -5,6 +5,7 @@
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { Dados, FichaFuncionario } from '../types'
+import { agruparAsos, asoCompleto, asoDaPagina, combinarAsos, ehAso, type AsoLido } from './aso'
 import { ehEcosafety, ehSistemaEso, gerarEso } from './eso'
 import { ehFichaRegistro, lerFichas } from './ficha'
 import { ocrPaginas, type Progresso } from './ocr'
@@ -32,6 +33,48 @@ export async function lerDocumentos(pgr: File, pcmso: File): Promise<Dados> {
   }
   if (ehSistemaEso(p1) && ehSistemaEso(p2)) return { ...gerarEso(p1, p2), emissor_ecosafety: ehEcosafety(p1) }
   throw new Error('Formato não reconhecido. Aceitos: PGR/PCMSO do Sistema ESO e da Vida Care.')
+}
+
+/**
+ * ASOs assinados e digitalizados (um PDF pode ter vários). Usa o texto que o digitalizador gravou; página sem
+ * texto, ou ASO em que faltou CPF ou data, é relida por OCR no navegador.
+ */
+export async function lerAsos(arquivo: File, onProgresso?: Progresso): Promise<{ total: number; asos: AsoLido[]; ignoradas: number[] }> {
+  const tarefa = getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()) })
+  try {
+    const doc = await tarefa.promise
+    const textos = (await lerPaginas(doc)).map((p) => p.linhas.map(textoLinha).join('\n'))
+    const lidos = textos.map((t, i): AsoLido | null => {
+      const a = asoDaPagina(t, i + 1)
+      return a && { ...a, origem: 'texto' }
+    })
+    const reler = textos.flatMap((t, i) => (t.trim().length < 40 || (ehAso(t) && !asoCompleto(lidos[i])) ? [i + 1] : []))
+    if (reler.length) {
+      const ocr = await ocrPaginas(doc, onProgresso, (t) => asoCompleto(asoDaPagina(t, 0)), reler)
+      reler.forEach((n, k) => {
+        const a = ocr[k].map((t) => asoDaPagina(t, n)).reduce(combinarAsos, lidos[n - 1])
+        lidos[n - 1] = a && { ...a, origem: 'ocr' }
+      })
+    }
+    const asos = agruparAsos(lidos.filter((a): a is AsoLido => a !== null))
+    if (!asos.length) throw new Error('Nenhum ASO encontrado neste PDF.')
+    return { total: doc.numPages, asos, ignoradas: lidos.flatMap((a, i) => (a ? [] : [i + 1])) }
+  } finally {
+    await tarefa.destroy()
+  }
+}
+
+/** PDF só com as páginas pedidas (a partir de 1). Se forem todas, devolve o arquivo original, sem mexer. */
+export async function separarPaginas(arquivo: File, paginas: number[]): Promise<Uint8Array> {
+  const bytes = new Uint8Array(await arquivo.arrayBuffer())
+  const tarefa = getDocument({ data: bytes.slice() })
+  try {
+    const doc = await tarefa.promise
+    if (paginas.length === doc.numPages) return bytes
+    return await doc.extractPages([{ document: null, includePages: paginas.map((n) => n - 1) }])
+  } finally {
+    await tarefa.destroy()
+  }
 }
 
 /**

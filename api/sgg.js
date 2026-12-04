@@ -20,7 +20,33 @@ export const RECURSOS = {
   avaliacao_de_riscos: ['GET', 'POST'],
   recomendacao_de_exames: ['GET', 'POST'],
   funcionario: ['GET', 'POST'],
+  // etapa ASO: consultar o exame do CPF, lançar o exame, emitir o ASO e anexar o PDF (sem exclusão pela API)
+  'exames-realizados': ['GET', 'POST'],
+  'solicitacoes-exames': ['GET'],
+  aso: ['POST'],
+  'exames-realizados-documento': ['POST'],
 };
+
+/**
+ * Como montar o corpo para o SGG (?sgg_formato=). A tela sempre manda JSON; nos recursos do ASO o SGG
+ * respondeu D012 ao JSON comum e leu o "JSON ASCII" (2026-12-03), então a tela tenta os formatos em ordem.
+ */
+const jsonAscii = (v) =>
+  JSON.stringify(v)
+    .replace(/[\u0080-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+    .replace(/\//g, '\\/');
+
+/** Corpo e Content-Type no formato pedido. Formato desconhecido = JSON comum. */
+export function corpoSgg(formato, dados) {
+  if (formato === 'json_ascii') return { tipo: 'application/json', corpo: jsonAscii(dados) };
+  if (formato === 'formulario') return { corpo: new URLSearchParams({ json: JSON.stringify(dados) }) };
+  if (formato === 'multipart') {
+    const f = new FormData();
+    f.append('json', JSON.stringify(dados));
+    return { corpo: f };
+  }
+  return { tipo: 'application/json; charset=utf-8', corpo: JSON.stringify(dados) };
+}
 
 const SETORES_LIBERADOS = ['SST', 'Diretoria', 'Admin'];
 
@@ -57,7 +83,7 @@ export async function conferirAcesso(token, sb = supabaseAdmin()) {
 export function urlSgg(recurso, query) {
   const u = new URL(`${SGG_BASE}/${recurso}/`);
   for (const [k, v] of Object.entries(query || {})) {
-    if (k === 'sgg_recurso' || v === undefined) continue;
+    if (k === 'sgg_recurso' || k === 'sgg_formato' || v === undefined) continue;
     for (const item of Array.isArray(v) ? v : [v]) u.searchParams.append(k, String(item));
   }
   return u;
@@ -85,7 +111,21 @@ export default async function handler(req, res) {
 export async function repassar(recurso, req, res, chaveSgg) {
   // POST/PUT: o SGG espera JSON puro (o exemplo "-d json=" da doc dá D012)
   const temCorpo = req.method === 'POST' || req.method === 'PUT';
-  const corpo = temCorpo ? (typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {})) : undefined;
+  const formato = req.query?.sgg_formato ? String(req.query.sgg_formato) : '';
+  let corpo;
+  let tipo = temCorpo ? 'application/json; charset=utf-8' : undefined;
+  if (temCorpo && !formato) {
+    corpo = typeof req.body === 'string' ? req.body : JSON.stringify(req.body ?? {});
+  } else if (temCorpo) {
+    // recursos do ASO: remonta o corpo no formato pedido pela tela (ver corpoSgg)
+    let dados;
+    try {
+      dados = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body ?? {});
+    } catch {
+      return erro(res, 400, 'R400', 'Corpo inválido');
+    }
+    ({ corpo, tipo } = corpoSgg(formato, dados));
+  }
 
   try {
     const r = await fetch(urlSgg(recurso, req.query), {
@@ -93,7 +133,8 @@ export async function repassar(recurso, req, res, chaveSgg) {
       headers: {
         // Basic base64("<chave>:") — senha em branco (doc SGG)
         Authorization: 'Basic ' + Buffer.from(`${chaveSgg}:`).toString('base64'),
-        ...(temCorpo ? { 'Content-Type': 'application/json; charset=utf-8' } : {}),
+        // formulário e multipart: o fetch põe o Content-Type (com o boundary)
+        ...(tipo ? { 'Content-Type': tipo } : {}),
       },
       body: corpo,
     });

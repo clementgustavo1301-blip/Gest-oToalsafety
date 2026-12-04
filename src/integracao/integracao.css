@@ -457,3 +457,16 @@
 .integracao .sexo-cel { display: flex; flex-direction: column; gap: 2px; }
 .integracao .conf-media { color: #8a5a00; }
 .integracao .conf-baixa { color: var(--red); }
+
+/* aba Log */
+.integracao .log-acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* aba ASO */
+.integracao .etapa-viva:not([hidden]) { display: contents; }
+.integracao .aso-fixo { white-space: nowrap; }
+.integracao .aso-nome { display: block; min-width: 150px; }
+.integracao .arquivo:has(input[multiple]) { margin-top: 12px; }
+.integracao .aso-aviso { margin: 12px 0 0; }
+.integracao .aso-aviso ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.integracao .aso-opcoes { margin-top: 10px; }
+.integracao .aso-arq { display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
