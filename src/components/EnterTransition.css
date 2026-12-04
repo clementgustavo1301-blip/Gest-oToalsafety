@@ -1,0 +1,100 @@
+/* Transição ao entrar no sistema — TotalSafety
+   Splash curto com o logo e uma barra de progresso, seguido da
+   entrada suave do layout. Sem dependências novas e respeitando
+   prefers-reduced-motion. */
+
+.app-enter-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  background-color: var(--background);
+  pointer-events: none;
+  animation: app-enter-overlay-out 0.45s ease 0.7s both;
+}
+
+.app-enter-logo {
+  width: 240px;
+  max-width: 70vw;
+  height: auto;
+  object-fit: contain;
+  animation: app-enter-logo-in 0.65s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.app-enter-bar {
+  width: 160px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background-color: var(--border);
+}
+
+.app-enter-bar span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background-color: var(--primary);
+  transform-origin: left;
+  animation: app-enter-bar-fill 0.7s ease both;
+}
+
+/* O layout entra quando o splash está saindo */
+.app-layout-enter {
+  animation: app-layout-in 0.5s ease 0.75s both;
+}
+
+@keyframes app-enter-overlay-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes app-enter-logo-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes app-enter-bar-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes app-layout-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-enter-overlay,
+  .app-enter-logo,
+  .app-enter-bar span,
+  .app-layout-enter {
+    animation: none !important;
+  }
+
+  .app-enter-overlay {
+    display: none;
+  }
+}
