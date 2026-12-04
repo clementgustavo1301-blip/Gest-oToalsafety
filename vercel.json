@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "feat/totalsafety": false } },
   "crons": [
     {
       "path": "/api/cron-report",

@@ -1,0 +1,204 @@
+/* Aba Totalsafety — tudo preso em .contratos Totalsafety; cores das variáveis do sistema (tema claro/escuro). */
+.totalsafety { display: flex; flex-direction: column; gap: 0.9rem; color: var(--text-primary); }
+.totalsafety a { color: var(--primary); }
+.totalsafety .text-h1 { display: flex; align-items: center; gap: 0.4rem; }
+.totalsafety-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.totalsafety-voltar { margin-bottom: 0.5rem; }
+.totalsafety-filtros { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
+.totalsafety-inp {
+  width: 100%; min-height: 34px; padding: 0.4rem 0.6rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text-primary); font: inherit; font-size: 0.82rem;
+}
+.totalsafety-filtros .totalsafety-inp { max-width: 320px; }
+.totalsafety-inp:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+.totalsafety-abas, .totalsafety-passos { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.totalsafety-abas button, .totalsafety-passos button {
+  display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.7rem; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text-secondary); font-size: 0.78rem; font-weight: 600; cursor: pointer;
+}
+.totalsafety-abas button.ativa, .totalsafety-passos button.ativa { background: var(--primary-light); border-color: var(--primary); color: var(--primary); }
+.totalsafety-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0.75rem; }
+.totalsafety-item { display: flex; flex-direction: column; gap: 0.3rem; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.totalsafety-item-titulo { font-size: 0.92rem; }
+.totalsafety-item-rodape { display: flex; gap: 0.6rem; flex-wrap: wrap; font-size: 0.74rem; color: var(--text-secondary); }
+.totalsafety-aviso { color: var(--warning); font-weight: 600; }
+.totalsafety-vazio { color: var(--text-secondary); }
+.totalsafety-erro { color: var(--danger); font-size: 0.8rem; }
+.totalsafety-status {
+  align-self: flex-start; font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: 999px;
+  background: var(--warning-light); color: var(--warning);
+}
+.totalsafety-status.st-em-andamento { background: var(--primary-light); color: var(--primary); }
+.totalsafety-status.st-cancelado { background: var(--border); color: var(--text-secondary); }
+.totalsafety-status-box { display: flex; flex-direction: column; align-items: flex-end; gap: 0.4rem; }
+.totalsafety-status-box .totalsafety-status { align-self: flex-end; }
+/* aviso de renovação do contrato */
+.totalsafety-renov { font-size: 0.76rem; font-weight: 600; margin: 0.3rem 0; }
+.totalsafety-renov.rn-vigente { color: var(--success); }
+.totalsafety-renov.rn-renovar { color: var(--warning); }
+.totalsafety-renov.rn-vencido { color: var(--danger); }
+.totalsafety-renov.rn-sem-data { color: var(--text-secondary); font-weight: 500; }
+.totalsafety-importar { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.75rem; }
+.totalsafety-importar label { font-size: 0.8rem; font-weight: 600; }
+.totalsafety-importar .totalsafety-botoes { margin-bottom: 0; }
+.totalsafety-botoes { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.6rem; }
+.totalsafety-botoes .totalsafety-inp { flex: 1; min-width: 200px; }
+.totalsafety-status-grande { font-size: 0.85rem; padding: 0.3rem 0.8rem; }
+.totalsafety-dados { display: flex; flex-direction: column; gap: 0.6rem; }
+.totalsafety-dados > summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+.totalsafety-dados[open] > summary { margin-bottom: 0.6rem; }
+.totalsafety-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; }
+.totalsafety-grade > div { display: flex; flex-direction: column; gap: 0.1rem; font-size: 0.85rem; }
+.totalsafety-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0.6rem; margin: 0.6rem 0; }
+.totalsafety-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.78rem; color: var(--text-secondary); }
+.totalsafety-check { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.35rem; margin: 0.6rem 0; }
+.totalsafety-check label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.84rem; }
+.totalsafety-check label.existe { opacity: 0.65; }
+.totalsafety-sub { display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem; font-weight: 700; margin: 0.6rem 0 0.4rem; }
+/* acompanhamento: coluna principal (resumo + atividade) e lateral (anexos), cada uma empilha sozinha */
+.totalsafety-acomp { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0.75rem; align-items: start; }
+.totalsafety-acomp-principal { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+@media (max-width: 900px) { .totalsafety-acomp { grid-template-columns: 1fr; } }
+.totalsafety-cab { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.totalsafety-cab .totalsafety-sub { margin: 0; }
+.totalsafety-cab-contrato { border-top: 1px solid var(--border); margin-top: 0.75rem; padding-top: 0.6rem; font-size: 0.82rem; }
+.totalsafety-cab-contrato > span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.totalsafety-cab-contrato .totalsafety-renov { margin: 0; }
+.totalsafety-progresso { height: 8px; border-radius: 999px; background: var(--border); overflow: hidden; margin: 0.75rem 0 0.35rem; }
+.totalsafety-progresso > div { height: 100%; background: var(--success); border-radius: 999px; transition: width 0.3s; }
+.totalsafety-itens { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; }
+.totalsafety-itens li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.75rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+.totalsafety-itens li:last-child { border-bottom: 0; }
+.totalsafety-item-nome { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.totalsafety-etiqueta { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.72rem; font-weight: 600; padding: 0.2rem 0.55rem; border-radius: 999px; white-space: nowrap; }
+.totalsafety-comentar { display: flex; gap: 0.5rem; align-items: flex-end; margin: 0.6rem 0 0.4rem; }
+.totalsafety-comentar .totalsafety-inp { flex: 1; resize: vertical; }
+.totalsafety-feed { list-style: none; margin: 0.6rem 0 0; padding: 0; display: flex; flex-direction: column; }
+.totalsafety-feed li { display: flex; gap: 0.6rem; padding: 0.6rem 0; border-top: 1px solid var(--border); font-size: 0.84rem; }
+.totalsafety-feed p { margin: 0.15rem 0 0; white-space: pre-wrap; }
+.totalsafety-auditoria { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; font-size: 0.8rem; }
+.totalsafety-auditoria li { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.45rem 0; border-top: 1px solid var(--border); }
+.totalsafety-avatar { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 0.75rem; font-weight: 700; background: var(--primary-light); color: var(--primary); }
+.totalsafety-acomp-lado .totalsafety-anexos li { display: flex; flex-direction: column; }
+.totalsafety-anexos { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.82rem; }
+.totalsafety-upload { cursor: pointer; }
+
+/* descrição do card (markdown do ClickUp) */
+.totalsafety-descricao { border-top: 1px solid var(--border); padding-top: 0.4rem; font-size: 0.84rem; line-height: 1.5; }
+.totalsafety-descricao .totalsafety-sub { margin-top: 0.2rem; }
+.totalsafety-descricao p { margin: 0 0 0.5rem; }
+.totalsafety-descricao ul, .totalsafety-descricao ol { margin: 0 0 0.5rem; padding-left: 1.3rem; }
+.totalsafety-descricao li { margin: 0.1rem 0; }
+.totalsafety-descricao a { word-break: break-all; }
+.totalsafety-descricao p { white-space: pre-line; } /* texto puro do card: uma linha por item */
+
+/* entregáveis do Totalsafety: cada um com os 3 status */
+
+.totalsafety-ligar > summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+.totalsafety-ligar[open] > summary { margin-bottom: 0.4rem; }
+.totalsafety-mais { margin-top: 0.6rem; width: 100%; }
+
+/* escopo do contrato (Cláusula 1, lida do PDF) */
+.totalsafety-escopo-msg { font-size: 0.8rem; margin: 0.4rem 0; }
+.totalsafety-escopo { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.6rem 0.75rem; margin: 0.4rem 0 0.75rem; font-size: 0.82rem; line-height: 1.45; }
+.totalsafety-escopo > summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.totalsafety-escopo > summary .text-subtitle { font-weight: 500; font-size: 0.76rem; margin-left: auto; }
+.totalsafety-escopo[open] > summary { margin-bottom: 0.5rem; }
+.totalsafety-escopo-par { margin: 0 0 0.6rem; color: var(--text-secondary); }
+.totalsafety-escopo-grupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 0.6rem; }
+.totalsafety-escopo-grupo { background: var(--background); border-radius: var(--radius-sm); padding: 0.55rem 0.7rem; }
+.totalsafety-escopo-grupo h4 { margin: 0 0 0.35rem; font-size: 0.84rem; }
+.totalsafety-escopo-grupo h4 span { color: var(--primary); }
+.totalsafety-escopo-grupo ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.totalsafety-escopo-grupo ul ul { margin: 0.25rem 0 0 1rem; }
+.totalsafety-escopo-nota { margin: 0.6rem 0 0; padding: 0.45rem 0.6rem; border-left: 3px solid var(--warning); background: var(--warning-light); border-radius: var(--radius-sm); }
+
+/* visualizador de PDF/imagem (janela do sistema, maior) */
+.modal-content.totalsafety-visualizador { max-width: min(1100px, 96vw); height: 90vh; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
+.totalsafety-visualizador .modal-header { gap: 0.75rem; }
+.totalsafety-visualizador .totalsafety-botoes { margin: 0; flex-wrap: nowrap; }
+.totalsafety-visualizador-nome { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600; font-size: 0.9rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.totalsafety-visualizador-corpo { flex: 1; width: 100%; border: 0; background: var(--background); }
+.totalsafety-visualizador-imagem { display: grid; place-items: center; overflow: auto; padding: 1rem; }
+.totalsafety-visualizador-imagem img { max-width: 100%; max-height: 100%; object-fit: contain; }
+/* botão com cara de link (abre no visualizador) */
+.totalsafety-link { background: none; border: 0; padding: 0; color: var(--primary); font: inherit; cursor: pointer; text-align: left; display: inline-flex; align-items: center; gap: 0.25rem; }
+.totalsafety-link:hover { text-decoration: underline; }
+@media (max-width: 640px) { .modal-content.totalsafety-visualizador { height: 92vh; max-width: 100%; } }
+
+/* passo 1: grupo e empresas do Totalsafety */
+.totalsafety-sugestao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.6rem 0.75rem; margin: 0.4rem 0 0.75rem; border-radius: var(--radius-sm); background: var(--primary-light); font-size: 0.84rem; }
+.totalsafety-empresas { list-style: none; margin: 0.5rem 0 0.75rem; padding: 0; display: flex; flex-direction: column; }
+.totalsafety-empresas li { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.55rem 0; border-top: 1px solid var(--border); font-size: 0.85rem; }
+.totalsafety-empresas li > label { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; cursor: pointer; }
+.totalsafety-empresas li.marcada > label b { color: var(--primary); }
+.totalsafety-empresa-info { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding-left: 1.6rem; }
+.totalsafety-empresa-info .totalsafety-botoes { margin: 0; }
+.totalsafety-equipe { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.76rem; color: var(--text-secondary); }
+.totalsafety-equipe > span { display: inline-flex; align-items: center; gap: 0.3rem; }
+.totalsafety-equipe-propria { color: var(--secondary); font-weight: 600; }
+/* filtro por empresa (passos 2, 3 e 5) */
+.totalsafety-filtro-empresa { display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; font-weight: 600; margin: 0.25rem 0; }
+.totalsafety-filtro-empresa .totalsafety-inp { max-width: 420px; }
+.totalsafety-item-empresa { display: block; font-size: 0.72rem; font-weight: 500; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; }
+/* aviso de confirmação (substitui window.confirm / prompt / alert) */
+.modal-content.totalsafety-confirmar { max-width: 460px; }
+.totalsafety-confirmar-cab { display: flex; align-items: center; gap: 0.75rem; }
+.totalsafety-confirmar-cab h2 { font-size: 1.05rem; font-weight: 600; margin: 0; }
+.totalsafety-confirmar-icone { width: 36px; height: 36px; flex: none; border-radius: var(--radius-md); display: grid; place-items: center; color: var(--primary); background: var(--primary-light); }
+.totalsafety-confirmar-icone.perigo { color: var(--danger); background: var(--danger-light); }
+.totalsafety-confirmar-fechar { padding: 0.375rem; border-radius: var(--radius-md); color: var(--text-secondary); background: none; border: 0; cursor: pointer; }
+.totalsafety-confirmar-corpo { padding: 1.25rem 1.5rem; display: flex; flex-direction: column; gap: 0.75rem; font-size: 0.9rem; line-height: 1.5; }
+.totalsafety-confirmar-corpo p { margin: 0; white-space: pre-line; }
+.totalsafety-confirmar-corpo label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.82rem; font-weight: 600; }
+.btn.totalsafety-btn-perigo { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn.totalsafety-btn-perigo:hover { filter: brightness(0.92); }
+/* contrato que já existe: de qual empresa é */
+.totalsafety-contrato-origem { font-size: 0.76rem; color: var(--text-secondary); }
+/* carregando (passo 4: módulo da Integração SGG) */
+.totalsafety-carregando { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.75rem 0.25rem; }
+.totalsafety-carregando-texto { display: inline-flex; align-items: center; gap: 0.6rem; font-size: 0.9rem; font-weight: 600; color: var(--text-secondary); }
+.totalsafety-spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--primary-light); border-top-color: var(--primary); animation: spin 0.7s linear infinite; }
+.totalsafety-skeleton { display: block; height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--border) 25%, var(--background) 50%, var(--border) 75%); background-size: 200% 100%; animation: totalsafety-brilho 1.2s ease-in-out infinite; }
+@keyframes totalsafety-brilho { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .totalsafety-spinner, .totalsafety-skeleton { animation: none; } }
+/* passo 5: situação do Totalsafety (o que falta em cada passo) */
+.totalsafety-checklist { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.totalsafety-checklist button { width: 100%; display: grid; grid-template-columns: 18px minmax(150px, 210px) 1fr; align-items: center; gap: 0.6rem; padding: 0.5rem 0.65rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface, transparent); font: inherit; text-align: left; cursor: pointer; color: var(--text-primary); }
+.totalsafety-checklist button:hover { border-color: var(--primary); }
+.totalsafety-checklist-nome { font-weight: 600; font-size: 0.86rem; }
+.totalsafety-checklist-texto { font-size: 0.84rem; color: var(--text-secondary); }
+.totalsafety-checklist .ck-ok svg { color: var(--secondary-hover); }
+.totalsafety-checklist .ck-aviso svg { color: var(--warning); }
+.totalsafety-checklist .ck-aviso .totalsafety-checklist-texto { color: var(--warning); font-weight: 600; }
+.totalsafety-checklist .ck-falta svg { color: var(--danger); }
+.totalsafety-checklist .ck-falta .totalsafety-checklist-texto { color: var(--danger); font-weight: 600; }
+.totalsafety-checklist .ck-info svg { color: var(--text-secondary); }
+@media (max-width: 640px) { .totalsafety-checklist button { grid-template-columns: 18px 1fr; } .totalsafety-checklist-texto { grid-column: 2; } }
+/* contagens (entregáveis / treinamentos) */
+.totalsafety-contagem { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; margin: 0.35rem 0 0.5rem; font-size: 0.84rem; color: var(--text-secondary); }
+.totalsafety-contagem .c-vencido { color: var(--danger); font-weight: 600; }
+.totalsafety-contagem .c-pendente { color: var(--warning); font-weight: 600; }
+.totalsafety-contagem .c-ok { color: var(--secondary-hover); }
+.totalsafety-contagem .c-na { color: var(--text-secondary); }
+.totalsafety-proximo { margin: 0.25rem 0; font-size: 0.86rem; }
+.totalsafety-agenda { padding: 0.5rem 0; }
+.totalsafety-agenda + .totalsafety-agenda { border-top: 1px solid var(--border); }
+.totalsafety-agenda h4 { margin: 0 0 0.2rem; font-size: 0.88rem; }
+/* acompanhamento: listas longas (entregáveis por empresa, contratos, "ver mais") */
+.totalsafety-emp-lista { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; }
+.totalsafety-emp { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 0.65rem; }
+.totalsafety-emp > summary { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; padding: 0.5rem 0; cursor: pointer; font-size: 0.85rem; }
+.totalsafety-emp[open] > summary { border-bottom: 1px solid var(--border); }
+.totalsafety-emp-nome { font-weight: 600; }
+.totalsafety-emp-cont { display: inline-flex; flex-wrap: wrap; gap: 0.75rem; font-size: 0.8rem; color: var(--text-secondary); }
+.totalsafety-emp-cont .c-vencido { color: var(--danger); font-weight: 600; }
+.totalsafety-emp-cont .c-pendente { color: var(--warning); font-weight: 600; }
+.totalsafety-itens-resto { opacity: 0.85; }
+.totalsafety-tudo-ok { margin: 0.4rem 0; }
+.totalsafety-vermais { background: none; border: 0; padding: 0.35rem 0; color: var(--primary); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+.totalsafety-vermais:hover { text-decoration: underline; }
+.totalsafety-contratos { list-style: none; margin: 0.25rem 0 0; padding: 0; display: flex; flex-direction: column; }
+.totalsafety-contratos li { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.5rem 0; border-top: 1px solid var(--border); font-size: 0.84rem; }
+.totalsafety-contratos li:first-child { border-top: 0; }
+.totalsafety-contratos .totalsafety-renov { margin: 0; }

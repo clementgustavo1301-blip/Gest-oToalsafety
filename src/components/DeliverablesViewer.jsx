@@ -32,7 +32,8 @@ const TYPE_CONFIG = {
   visita_tecnica: { label: 'Visita Técnica', icon: <FileText size={16} />, color: '#059669', bg: '#d1fae5' },
 };
 
-const STATUS_CONFIG = {
+// exportado também para a aba Totalsafety (mesmas etiquetas dos cartões)
+export const STATUS_CONFIG = {
   vencido: { label: 'Vencido', icon: <AlertTriangle size={14} />, color: '#dc2626', bg: '#fee2e2' },
   entregue: { label: 'Entregue', icon: <CheckCircle size={14} />, color: 'var(--secondary-hover)', bg: 'var(--secondary-light)' },
   feito: { label: 'Feito', icon: <CheckCircle size={14} />, color: 'var(--secondary-hover)', bg: 'var(--secondary-light)' },
@@ -50,7 +51,10 @@ function normalizeText(value) {
   return String(value || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-const DeliverablesViewer = ({ companyId, onUpdate }) => {
+// onlyIds / onAdded (opcionais): usados pela aba Totalsafety para mostrar só os entregáveis do Totalsafety
+// e ligar ao Totalsafety os cadastrados aqui. Sem eles, o comportamento é o de sempre.
+// onOpenFile (opcional): abre o arquivo do entregável na própria tela (aba Totalsafety); sem ela, abre em aba nova.
+const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = null, onOpenFile = null }) => {
   const initialSnap = useMemo(() => getCachedSnapshot(companyId), [companyId]);
   const [filterType, setFilterType] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
@@ -127,8 +131,12 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
     const unsub = subscribeToStorageCache(() => {
       const nextSnap = getCachedSnapshot(companyId);
       if (companyId) {
-        if (nextSnap.companyDeliverables) setDeliverables(nextSnap.companyDeliverables);
-        if (nextSnap.companyContracts) setContracts(nextSnap.companyContracts);
+        // só troca a lista se o cache tem os entregáveis e a empresa: com o cache recém-invalidado (após salvar),
+        // o snapshot vem vazio e apagaria a lista que o loadData acabou de carregar
+        if (nextSnap.company && nextSnap.hasDeliverablesCache) {
+          setDeliverables(nextSnap.companyDeliverables);
+          setContracts(nextSnap.companyContracts);
+        }
       } else {
         if (nextSnap.allDeliverablesSummary) setDeliverables(nextSnap.allDeliverablesSummary);
         if (nextSnap.contracts) setContracts(nextSnap.contracts);
@@ -156,6 +164,9 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
     companies.forEach(c => {
       register(c.effSupervisor, 'sup');
       register(c.effTecnico, 'tec');
+      // responsáveis só desta empresa (além dos do grupo)
+      register(c.effSupervisorEmpresa, 'sup');
+      register(c.effTecnicoEmpresa, 'tec');
     });
 
     return Array.from(map.values())
@@ -184,7 +195,9 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
         const matchGrp = filterGroup === 'all' || c.groupId === filterGroup;
         const matchResp = filterResponsible === 'all' ||
           normalizeText(c.effSupervisor) === normResp ||
-          normalizeText(c.effTecnico) === normResp;
+          normalizeText(c.effTecnico) === normResp ||
+          normalizeText(c.effSupervisorEmpresa) === normResp ||
+          normalizeText(c.effTecnicoEmpresa) === normResp;
         return matchGrp && matchResp;
       })
       .sort((a, b) => collator.compare(a.name, b.name));
@@ -208,7 +221,9 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
       if (
         selectedComp &&
         normalizeText(selectedComp.effSupervisor) !== normResp &&
-        normalizeText(selectedComp.effTecnico) !== normResp
+        normalizeText(selectedComp.effTecnico) !== normResp &&
+        normalizeText(selectedComp.effSupervisorEmpresa) !== normResp &&
+        normalizeText(selectedComp.effTecnicoEmpresa) !== normResp
       ) {
         setFilterCompany('all');
       }
@@ -244,9 +259,10 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
       fileName = await uploadDocument(items[0].file, `deliverables/${companyId}`);
     }
 
-    await Promise.all(
+    const created = await Promise.all(
       items.map(data => addDeliverable({ ...data, fileName, companyId }))
     );
+    if (onAdded) await onAdded(created.filter(Boolean));
 
     setShowModal(false);
     await loadData(false);
@@ -309,7 +325,9 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
       return Number.isNaN(dt.getTime()) ? '' : dt.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
     };
 
-    return deliverables.map(d => {
+    // onlyIds (opcional): mostra só esses entregáveis (ex.: os de um contrato Totalsafety)
+    const base = onlyIds ? deliverables.filter(d => onlyIds.includes(d.id)) : deliverables;
+    return base.map(d => {
       const itemIsPcaPprAet = isPcaPprAet(d);
       const itemIsProgram = !itemIsPcaPprAet && d.type === 'programa' && isProgram(d);
       const itemIsDelivered = isDelivered(d);
@@ -340,7 +358,7 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
         _fmtDelivered: fmtDate(d.deliveredDate),
       };
     });
-  }, [deliverables, today]);
+  }, [deliverables, today, onlyIds]);
 
   const normRespFilter = useMemo(() => normalizeText(filterResponsible), [filterResponsible]);
   const normQuery = useMemo(() => normalizeText(deferredSearchTerm), [deferredSearchTerm]);
@@ -1083,7 +1101,11 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
                   {d.fileName ? (
                     <button
                       type="button"
-                      onClick={(e) => { e.preventDefault(); window.open(getDocumentUrl(d.fileName), '_blank'); }}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        if (onOpenFile) onOpenFile(getDocumentUrl(d.fileName), d.title);
+                        else window.open(getDocumentUrl(d.fileName), '_blank');
+                      }}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center',
                         padding: '0.625rem', borderRadius: 'var(--radius-md)',
@@ -1092,7 +1114,7 @@ const DeliverablesViewer = ({ companyId, onUpdate }) => {
                         transition: 'var(--transition)', cursor: 'pointer', width: '100%', whiteSpace: 'nowrap'
                       }}
                     >
-                      <Download size={14} /> Baixar
+                      <Download size={14} /> {onOpenFile ? 'Visualizar' : 'Baixar'}
                     </button>
                   ) : (
                     <label

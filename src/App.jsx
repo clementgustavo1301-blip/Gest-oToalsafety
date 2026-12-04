@@ -35,6 +35,7 @@ const TrainingCertificatesPage = lazy(() => import('./pages/TrainingCertificates
 const SstTvControlCenterPage = lazy(() => import('./pages/SstTvControlCenterPage'));
 const IPASystem = lazy(() => import('./App.tsx'));
 const IntegracaoPage = lazy(() => import('./integracao/IntegracaoPage.tsx'));
+const TotalsafetyPage = lazy(() => import('./totalsafety/TotalsafetyPage.tsx'));
 
 // Novo componente para proteger o layout dependendo do perfil
 const AppLayout = () => {
@@ -176,6 +177,13 @@ const AppLayout = () => {
                 <IntegracaoPage />
               </ProtectedRoute>
             } />
+            {['/totalsafety', '/totalsafety/:totalsafetyId'].map((path) => (
+              <Route key={path} path={path} element={
+                <ProtectedRoute allowedSectors={['SST', 'Diretoria', 'Admin']}>
+                  <TotalsafetyPage />
+                </ProtectedRoute>
+              } />
+            ))}
             <Route path="/sst/tv" element={
               <ProtectedRoute allowedSectors={['SST', 'Diretoria', 'Admin', 'IPA']}>
                 <SstTvControlCenterPage />

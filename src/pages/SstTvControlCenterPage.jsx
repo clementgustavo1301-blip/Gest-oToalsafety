@@ -9,7 +9,8 @@ import {
   Tooltip as RechartsTooltip, ResponsiveContainer, Legend
 } from 'recharts';
 import {
-  getContracts, getDeliverables, getCompanies, getGroups, getProfiles, getTrainings
+  getContracts, getDeliverables, getCompanies, getGroups, getProfiles, getTrainings,
+  resolveCompaniesWithHeritage
 } from '../services/storageService';
 import {
   parseSafeDate,
@@ -52,7 +53,8 @@ function isCompanySupervisor(company, personName) {
   return (
     isSamePerson(company.effSupervisor, personName) ||
     isSamePerson(company.supervisor, personName) ||
-    isSamePerson(company.supportResponsible, personName)
+    isSamePerson(company.supportResponsible, personName) ||
+    isSamePerson(company.effSupervisorEmpresa, personName)
   );
 }
 
@@ -60,7 +62,8 @@ function isCompanyTecnico(company, personName) {
   return (
     isSamePerson(company.effTecnico, personName) ||
     isSamePerson(company.tecnicoResponsavel, personName) ||
-    isSamePerson(company.responsible, personName)
+    isSamePerson(company.responsible, personName) ||
+    isSamePerson(company.effTecnicoEmpresa, personName)
   );
 }
 
@@ -170,39 +173,9 @@ const SstTvControlCenterPage = () => {
     };
   }, [loadData]);
 
-  // Resolução de herança de grupo (Supervisor, Técnico Responsável e Visitas)
-  const companiesWithHeritage = useMemo(() => {
-    const groupsMap = {};
-    groups.forEach(g => { groupsMap[g.id] = g; });
-
-    const groupResolvedTeam = {};
-    groups.forEach(g => {
-      const compsInG = companies.filter(c => c.groupId === g.id);
-      const sup = g.supervisor || compsInG.find(c => c.supervisor)?.supervisor || compsInG.find(c => c.supportResponsible)?.supportResponsible || '';
-      const tec = g.tecnicoResponsavel || compsInG.find(c => c.tecnicoResponsavel)?.tecnicoResponsavel || compsInG.find(c => c.responsible)?.responsible || '';
-      const vis = (g.visitasTecnicas && g.visitasTecnicas !== 'N/A')
-        ? g.visitasTecnicas
-        : (compsInG.find(c => c.visitasTecnicas && c.visitasTecnicas !== 'N/A')?.visitasTecnicas || 'N/A');
-      groupResolvedTeam[g.id] = { sup, tec, vis };
-    });
-
-    return companies.map(c => {
-      const g = groupsMap[c.groupId];
-      const gResolved = c.groupId ? groupResolvedTeam[c.groupId] : null;
-      const effSupervisor = gResolved?.sup || g?.supervisor || c.supervisor || c.supportResponsible || '';
-      const effTecnico = gResolved?.tec || g?.tecnicoResponsavel || c.tecnicoResponsavel || c.responsible || '';
-      const effVisitas = (gResolved?.vis && gResolved.vis !== 'N/A')
-        ? gResolved.vis
-        : ((g?.visitasTecnicas && g.visitasTecnicas !== 'N/A') ? g.visitasTecnicas : (c.visitasTecnicas || 'N/A'));
-      return {
-        ...c,
-        groupName: g?.name || 'Sem Grupo',
-        effSupervisor: effSupervisor || 'Não definido',
-        effTecnico: effTecnico || 'Não definido',
-        effVisitas: effVisitas || 'N/A',
-      };
-    });
-  }, [companies, groups]);
+  // Resolução de herança de grupo (Supervisor, Técnico Responsável e Visitas) — a mesma do resto do sistema,
+  // incluindo os responsáveis e as visitas só da empresa
+  const companiesWithHeritage = useMemo(() => resolveCompaniesWithHeritage(companies, groups), [companies, groups]);
 
   // Lista completa de Técnicos e Supervisores
   const responsiblesList = useMemo(() => {
@@ -223,6 +196,17 @@ const SstTvControlCenterPage = () => {
         prev.asSup += 1;
         map.set(existingKey, prev);
       }
+      // responsáveis só desta empresa (além dos do grupo); vazio = nada muda.
+      // Conta a empresa para a pessoa só se ela ainda não é do grupo nesta empresa.
+      [[c.effTecnicoEmpresa, 'tec'], [c.effSupervisorEmpresa, 'sup']].forEach(([nome, papel]) => {
+        if (!nome) return;
+        const existingKey = Array.from(map.keys()).find(k => isSamePerson(k, nome)) || nome;
+        const prev = map.get(existingKey) || { count: 0, asTec: 0, asSup: 0 };
+        if (!isSamePerson(nome, c.effTecnico) && !isSamePerson(nome, c.effSupervisor)) prev.count += 1;
+        if (papel === 'tec') prev.asTec += 1;
+        else prev.asSup += 1;
+        map.set(existingKey, prev);
+      });
     });
     profiles.forEach(p => {
       if (p.name && !Array.from(map.keys()).some(k => isSamePerson(k, p.name))) {

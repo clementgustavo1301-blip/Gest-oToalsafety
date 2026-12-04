@@ -217,7 +217,14 @@ const CompanyDetailsPage = () => {
 
   const effSupervisor = group?.supervisor || company.supervisor || company.supportResponsible || 'Não definido';
   const effTecnico = group?.tecnicoResponsavel || company.tecnicoResponsavel || company.responsible || 'Não definido';
-  const effVisitas = (group?.visitasTecnicas && group.visitasTecnicas !== 'N/A') ? group.visitasTecnicas : (company.visitasTecnicas || group?.visitasTecnicas || 'N/A');
+  // visitas só desta empresa (quando preenchidas) valem no lugar das do grupo
+  const visitasProprias = !!(company.groupId && company.visitasEmpresa);
+  const effVisitas = visitasProprias
+    ? company.visitasEmpresa
+    : ((group?.visitasTecnicas && group.visitasTecnicas !== 'N/A') ? group.visitasTecnicas : (company.visitasTecnicas || group?.visitasTecnicas || 'N/A'));
+  // responsáveis só desta empresa (além dos do grupo)
+  const supervisorEmpresa = company.groupId ? company.supervisorEmpresa : '';
+  const tecnicoEmpresa = company.groupId ? company.tecnicoEmpresa : '';
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -382,8 +389,18 @@ const CompanyDetailsPage = () => {
               <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', color: 'var(--primary)', fontWeight: '600' }} title="Técnico Responsável">
                 <UserCheck size={14} /> <span style={{ color: 'var(--text-secondary)', fontWeight: '400' }}>Técnico Responsável:</span> {effTecnico}
               </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', color: 'var(--secondary-hover)', fontWeight: '600' }} title="Periodicidade de Visitas Técnicas">
-                <Clock size={14} /> <span style={{ color: 'var(--text-secondary)', fontWeight: '400' }}>Visitas:</span> {effVisitas === 'N/A' ? 'N/A' : `${effVisitas} dias`}
+              {supervisorEmpresa && (
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', color: 'var(--text-secondary)' }} title="Supervisor só desta empresa">
+                  <ShieldCheck size={14} color="var(--secondary)" /> <span style={{ fontWeight: '400' }}>Supervisor da empresa:</span> <strong style={{ color: 'var(--text-primary)' }}>{supervisorEmpresa}</strong>
+                </span>
+              )}
+              {tecnicoEmpresa && (
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', color: 'var(--secondary)', fontWeight: '600' }} title="Técnico só desta empresa">
+                  <UserCheck size={14} /> <span style={{ color: 'var(--text-secondary)', fontWeight: '400' }}>Técnico da empresa:</span> {tecnicoEmpresa}
+                </span>
+              )}
+              <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', color: 'var(--secondary-hover)', fontWeight: '600' }} title={visitasProprias ? 'Periodicidade de visitas só desta empresa' : 'Periodicidade de Visitas Técnicas'}>
+                <Clock size={14} /> <span style={{ color: 'var(--text-secondary)', fontWeight: '400' }}>Visitas{visitasProprias ? ' (empresa)' : ''}:</span> {effVisitas === 'N/A' ? 'N/A' : `${effVisitas} dias`}
               </span>
               {company.contact && (
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }} title="Contato na Empresa Cliente">

@@ -274,6 +274,10 @@ function mapCompany(row) {
     supervisor: row.supervisor || contactInfo.supportResponsible || '',
     tecnicoResponsavel: row.tecnico_responsavel || contactInfo.responsible || '',
     visitasTecnicas: row.visitas_tecnicas || '',
+    // responsáveis só desta empresa, além dos do grupo (supabase/responsavel_por_empresa.sql)
+    supervisorEmpresa: row.supervisor_empresa || '',
+    tecnicoEmpresa: row.tecnico_empresa || '',
+    visitasEmpresa: row.visitas_empresa || '',
     gestaoCipa: row.gestao_cipa || row.gestao_pgr || 'pendente',
     gestaoEpi: row.gestao_epi || row.gestao_sipat || 'pendente',
     gestaoPgr: row.gestao_cipa || row.gestao_pgr || 'pendente',
@@ -296,6 +300,8 @@ function mapContract(row) {
   return {
     id: row.id,
     companyId: row.company_id,
+    // preenchido = contrato vale para o grupo inteiro (supabase/contrato_do_grupo.sql)
+    groupId: row.group_id || null,
     contractNumber: row.contract_number,
     description: row.description,
     startDate: row.start_date,
@@ -367,17 +373,35 @@ export function resolveCompaniesWithHeritage(companies = [], groups = []) {
     const gResolved = c.groupId ? groupResolvedTeam.get(c.groupId) : null;
     const effSupervisor = gResolved?.sup || g?.supervisor || c.supervisor || c.supportResponsible || '';
     const effTecnico = gResolved?.tec || g?.tecnicoResponsavel || c.tecnicoResponsavel || c.responsible || '';
-    const effVisitas = (gResolved?.vis && gResolved.vis !== 'N/A')
+    const visitasGrupo = (gResolved?.vis && gResolved.vis !== 'N/A')
       ? gResolved.vis
       : ((g?.visitasTecnicas && g.visitasTecnicas !== 'N/A') ? g.visitasTecnicas : (c.visitasTecnicas || 'N/A'));
+    // visitas da própria empresa (quando preenchidas) valem no lugar das do grupo
+    const effVisitas = c.groupId && c.visitasEmpresa ? c.visitasEmpresa : visitasGrupo;
     return {
       ...c,
       groupName: g?.name || 'Sem Grupo',
       effSupervisor: effSupervisor || 'Não definido',
       effTecnico: effTecnico || 'Não definido',
       effVisitas: effVisitas || 'N/A',
+      // responsáveis só desta empresa (além dos do grupo); vazio quando não tem ou quando a empresa não é de grupo
+      effSupervisorEmpresa: (c.groupId && c.supervisorEmpresa) || '',
+      effTecnicoEmpresa: (c.groupId && c.tecnicoEmpresa) || '',
+      effVisitasGrupo: visitasGrupo || 'N/A',
     };
   });
+}
+
+const temNome = (n) => !!n && n !== 'Não definido';
+
+/** Supervisores da empresa já resolvida: o do grupo (ou da empresa sem grupo) e o só desta empresa. */
+export function companySupervisors(c) {
+  return [c?.effSupervisor, c?.effSupervisorEmpresa].filter(temNome);
+}
+
+/** Técnicos responsáveis da empresa já resolvida: o do grupo (ou da empresa sem grupo) e o só desta empresa. */
+export function companyTecnicos(c) {
+  return [c?.effTecnico, c?.effTecnicoEmpresa].filter(temNome);
 }
 
 function buildDeliverablesSummary(deliverables = [], companies = [], groups = [], contracts = []) {
@@ -433,7 +457,10 @@ export function getCachedSnapshot(companyId = null) {
     company = resolvedCompanies.find(c => c.id === companyId) || (companies ? companies.find(c => c.id === companyId) || null : null);
     group = (groups && company?.groupId) ? groups.find(g => g.id === company.groupId) || null : null;
     companyDeliverables = allDeliverablesSummary.filter(d => d.companyId === companyId);
-    companyContracts = contracts ? contracts.filter(c => c.companyId === companyId) : [];
+    // os da empresa e os do grupo dela (contrato do grupo, como getContractsByCompany)
+    companyContracts = contracts
+      ? contracts.filter(c => c.companyId === companyId || (c.groupId && company?.groupId && c.groupId === company.groupId))
+      : [];
     companyTrainings = trainings ? trainings.filter(t => t.companyId === companyId) : [];
   }
 
@@ -507,6 +534,19 @@ function mapTraining(row) {
     demandType,
     activityType,
   };
+}
+
+// O Supabase devolve no máximo 1000 linhas por consulta (max_rows): tabelas que passam disso
+// (deliverables já tem mais de 1000) precisam ser lidas em páginas, senão as últimas somem da tela.
+const PAGINA_SUPABASE = 1000;
+async function selectAllRows(buildQuery) {
+  let all = [];
+  for (let from = 0; ; from += PAGINA_SUPABASE) {
+    const { data, error } = await buildQuery().range(from, from + PAGINA_SUPABASE - 1);
+    if (error) return { data: null, error };
+    all = all.concat(data || []);
+    if (!data || data.length < PAGINA_SUPABASE) return { data: all, error: null };
+  }
 }
 
 // --- Groups ---
@@ -781,6 +821,10 @@ export async function updateCompany(companyId, updates) {
   if (updates.tecnico_responsavel !== undefined) snakeUpdates.tecnico_responsavel = updates.tecnico_responsavel;
   if (updates.visitasTecnicas !== undefined) snakeUpdates.visitas_tecnicas = updates.visitasTecnicas;
   if (updates.visitas_tecnicas !== undefined) snakeUpdates.visitas_tecnicas = updates.visitas_tecnicas;
+  // responsáveis só desta empresa (não vão para o grupo: os gatilhos de sincronização não olham essas colunas)
+  if (updates.supervisorEmpresa !== undefined) snakeUpdates.supervisor_empresa = updates.supervisorEmpresa || null;
+  if (updates.tecnicoEmpresa !== undefined) snakeUpdates.tecnico_empresa = updates.tecnicoEmpresa || null;
+  if (updates.visitasEmpresa !== undefined) snakeUpdates.visitas_empresa = updates.visitasEmpresa || null;
   if (updates.gestaoCipa !== undefined) {
     snakeUpdates.gestao_cipa = updates.gestaoCipa;
     snakeUpdates.gestao_pgr = updates.gestaoCipa;
@@ -897,6 +941,10 @@ export async function updateCompany(companyId, updates) {
     const safeUpdates = { ...snakeUpdates };
     delete safeUpdates.gestao_cipa;
     delete safeUpdates.gestao_epi;
+    // banco ainda sem supabase/responsavel_por_empresa.sql: salva o resto (inclusive o grupo) sem os campos da empresa
+    delete safeUpdates.supervisor_empresa;
+    delete safeUpdates.tecnico_empresa;
+    delete safeUpdates.visitas_empresa;
 
     const res2 = await supabase.from('companies').update(safeUpdates).eq('id', companyId).select().single();
     if (res2.error && res2.error.message && (res2.error.message.includes('column') || res2.error.code === 'PGRST204')) {
@@ -1003,7 +1051,9 @@ export async function deleteCompany(companyId) {
 // --- Trainings ---
 export async function getTrainings(options = {}) {
   return fetchWithSWR('trainings', async () => {
-    const { data, error } = await supabase.from('trainings').select('*').order('date', { ascending: true });
+    const { data, error } = await selectAllRows(() =>
+      supabase.from('trainings').select('*').order('date', { ascending: true }).order('id', { ascending: true })
+    );
     if (error) { logSafeError('getTrainings', error); return []; }
     return (data || []).map(mapTraining);
   }, options);
@@ -1165,13 +1215,30 @@ export async function getContracts(options = {}) {
   }, options);
 }
 
+// Grupo da empresa (do cache de empresas, ou do banco) — para achar os contratos do grupo.
+async function groupIdOfCompany(companyId) {
+  const cached = readCacheEntry('companies');
+  const fromCache = cached && Array.isArray(cached.data) ? cached.data.find(c => c.id === companyId) : null;
+  if (fromCache) return fromCache.groupId || null;
+  const { data } = await supabase.from('companies').select('group_id').eq('id', companyId).maybeSingle();
+  return data?.group_id || null;
+}
+
+// Contratos da empresa + os contratos do grupo dela (contrato que vale para o grupo inteiro).
 export async function getContractsByCompany(companyId) {
+  const groupId = await groupIdOfCompany(companyId);
+  const isOfCompany = c => c.companyId === companyId || (!!groupId && c.groupId === groupId);
   const cached = readCacheEntry('contracts');
   if (cached && Array.isArray(cached.data)) {
     if (Date.now() - cached.timestamp >= FRESH_TTL_MS) {
       getContracts({ forceRefresh: true }).catch(() => {});
     }
-    return cached.data.filter(c => c.companyId === companyId);
+    return cached.data.filter(isOfCompany);
+  }
+  if (groupId) {
+    const res = await supabase.from('contracts').select('*').or(`company_id.eq.${companyId},group_id.eq.${groupId}`);
+    if (!res.error) return (res.data || []).map(mapContract);
+    // banco ainda sem contracts.group_id: segue como antes (só os da empresa)
   }
   const { data, error } = await supabase.from('contracts').select('*').eq('company_id', companyId);
   if (error) { logSafeError('getContractsByCompany', error); return []; }
@@ -1196,7 +1263,9 @@ export async function addContract(contract) {
     end_date: contract.endDate,
     status: contract.status || 'ativo',
     value: parsedValue,
-    file_path: contract.filePath
+    file_path: contract.filePath,
+    // contrato do grupo (só manda quando é do grupo: contrato de empresa grava exatamente como antes)
+    ...(contract.groupId ? { group_id: contract.groupId } : {})
   }]).select().single();
   if (error) {
     logSafeError('addContract', error);
@@ -1211,6 +1280,10 @@ export async function updateContract(contractId, updates) {
   const snakeUpdates = {};
   if (updates.status !== undefined) snakeUpdates.status = updates.status;
   if (updates.filePath !== undefined) snakeUpdates.file_path = updates.filePath;
+  if (updates.startDate !== undefined) snakeUpdates.start_date = updates.startDate;
+  if (updates.endDate !== undefined) snakeUpdates.end_date = updates.endDate;
+  // contrato do grupo (contrato_do_grupo.sql): só enviado quando pedido
+  if (updates.groupId !== undefined) snakeUpdates.group_id = updates.groupId;
 
   const { data, error } = await supabase.from('contracts').update(snakeUpdates).eq('id', contractId).select().single();
   if (error) { logSafeError('updateContract', error); return null; }
@@ -1226,7 +1299,9 @@ function isS2240Row(row) {
 
 export async function getDeliverables(options = {}) {
   return fetchWithSWR('deliverables', async () => {
-    const { data, error } = await supabase.from('deliverables').select('*').order('due_date', { ascending: true });
+    const { data, error } = await selectAllRows(() =>
+      supabase.from('deliverables').select('*').order('due_date', { ascending: true }).order('id', { ascending: true })
+    );
     if (error) { logSafeError('getDeliverables', error); return []; }
     return (data || []).filter(row => !isS2240Row(row)).map(mapDeliverable);
   }, options);

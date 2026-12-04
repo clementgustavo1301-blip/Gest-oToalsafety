@@ -52,6 +52,8 @@ function isCompanySupervisor(company, personName, personId) {
   if (isSamePerson(company.effSupervisor, personName)) return true;
   if (isSamePerson(company.supervisor, personName)) return true;
   if (isSamePerson(company.supportResponsible, personName)) return true;
+  // supervisor só desta empresa (além do grupo)
+  if (isSamePerson(company.effSupervisorEmpresa, personName)) return true;
   return false;
 }
 
@@ -60,6 +62,8 @@ function isCompanyTecnico(company, personName, personId) {
   if (isSamePerson(company.effTecnico, personName)) return true;
   if (isSamePerson(company.tecnicoResponsavel, personName)) return true;
   if (isSamePerson(company.responsible, personName)) return true;
+  // técnico só desta empresa (além do grupo)
+  if (isSamePerson(company.effTecnicoEmpresa, personName)) return true;
   return false;
 }
 
@@ -264,6 +268,10 @@ const Dashboard = () => {
       if (c.effSupervisor && c.effSupervisor !== 'Não definido') {
         map.set(c.effSupervisor, (map.get(c.effSupervisor) || 0) + 1);
       }
+      // responsáveis só desta empresa (além dos do grupo); vazio = nada muda
+      [c.effTecnicoEmpresa, c.effSupervisorEmpresa].filter(Boolean).forEach(nome => {
+        map.set(nome, (map.get(nome) || 0) + 1);
+      });
     });
     profiles.forEach(p => {
       if (p.name && !map.has(p.name)) {
@@ -298,6 +306,8 @@ const Dashboard = () => {
     for (const c of companiesWithHeritage) {
       if (isSamePerson(c.effSupervisor, loggedUserName)) return c.effSupervisor;
       if (isSamePerson(c.effTecnico, loggedUserName)) return c.effTecnico;
+      if (isSamePerson(c.effSupervisorEmpresa, loggedUserName)) return c.effSupervisorEmpresa;
+      if (isSamePerson(c.effTecnicoEmpresa, loggedUserName)) return c.effTecnicoEmpresa;
     }
     // 3. Verifica na lista de responsáveis
     const matched = responsiblesList.find(r => isSamePerson(r.name, loggedUserName));
