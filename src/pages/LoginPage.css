@@ -1,0 +1,150 @@
+/* Animação da tela de login — TotalSafety
+   Entrada suave do card, fundo com dois brilhos que flutuam
+   lentamente e microinterações no erro e no botão de entrar.
+   Sem dependências novas e respeitando prefers-reduced-motion. */
+
+.login-page {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Brilhos de fundo (azul primário + verde/azul secundário do tema) */
+.login-orb {
+  position: absolute;
+  z-index: 0;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.22;
+  pointer-events: none;
+  animation: login-float 16s ease-in-out infinite alternate;
+}
+
+.login-orb--one {
+  top: -140px;
+  left: -120px;
+  background: radial-gradient(circle, var(--primary) 0%, transparent 65%);
+}
+
+.login-orb--two {
+  right: -140px;
+  bottom: -160px;
+  background: radial-gradient(circle, var(--secondary) 0%, transparent 65%);
+  animation-duration: 20s;
+  animation-delay: -6s;
+}
+
+/* Mantém o conteúdo acima dos brilhos */
+.login-page > *:not(.login-orb) {
+  position: relative;
+  z-index: 1;
+}
+
+.login-card {
+  animation: login-card-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.login-logo {
+  animation: login-fade-in 0.6s ease 0.1s both;
+}
+
+.login-field {
+  animation: login-fade-up 0.5s ease both;
+}
+
+.login-footer {
+  animation: login-fade-in 0.6s ease 0.45s both;
+}
+
+.login-error {
+  animation: login-shake 0.4s ease;
+}
+
+.login-spinner {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: login-spin 0.7s linear infinite;
+}
+
+@keyframes login-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes login-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes login-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes login-float {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(30px, 24px, 0) scale(1.08);
+  }
+}
+
+@keyframes login-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes login-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-orb {
+    display: none;
+  }
+
+  .login-card,
+  .login-logo,
+  .login-field,
+  .login-footer,
+  .login-error,
+  .login-spinner {
+    animation: none !important;
+  }
+}
