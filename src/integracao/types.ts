@@ -145,6 +145,35 @@ export interface SggFuncionario {
   situacao?: string
 }
 
+/** GET /exames-realizados/ (aba ASO) */
+export interface SggExame {
+  id_exames_lancados: string
+  id_empresa: string
+  id_funcionario: string
+  nome_funcionario: string
+  data_exames_lancados: string
+  tipo_exame: string
+  exame: string
+  /** '0' = exame clínico */
+  codigo_exame?: string
+  /** CRM no formato 00000-UF */
+  medico?: string
+  procRealizado?: string
+  resultado_atestado?: string
+  data_atestado?: string
+}
+
+/** GET /solicitacoes-exames/ (aba ASO) */
+export interface SggSolicitacao {
+  id_solicitacao: string
+  id_empresa: string
+  id_funcionario: string
+  data_solicitacao_de_exame: string
+  tipo_exame: string
+  situacao: string
+  exames_detalhados?: { nome: string; codigo: string }[]
+}
+
 /** Uma página da "Ficha de registro dos empregados" (pdf/ficha.ts). Datas em dd/mm/aaaa. */
 export interface FichaFuncionario {
   pagina: number

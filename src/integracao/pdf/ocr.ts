@@ -16,19 +16,21 @@ export type Progresso = (feitas: number, total: number) => void
 /**
  * Lê cada página no modo 4 (coluna). Se `completo(texto)` disser que faltou algo, relê no modo 3
  * (automático) — cada modo erra em lugares diferentes. Devolve 1 ou 2 textos por página.
+ * `paginas`: só estas (a partir de 1); sem valor = todas.
  */
 export async function ocrPaginas(
   doc: PDFDocumentProxy,
   onProgresso?: Progresso,
   completo: (texto: string) => boolean = () => true,
+  paginas: number[] = Array.from({ length: doc.numPages }, (_, i) => i + 1),
 ): Promise<string[][]> {
   const { createWorker, PSM } = await import('tesseract.js') // só baixa quando precisa
   const worker = await createWorker('por', 1)
   const textos: string[][] = []
   try {
     await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_COLUMN })
-    onProgresso?.(0, doc.numPages)
-    for (let n = 1; n <= doc.numPages; n++) {
+    onProgresso?.(0, paginas.length)
+    for (const n of paginas) {
       const page = await doc.getPage(n)
       const viewport = page.getViewport({ scale: ESCALA })
       const canvas = document.createElement('canvas')
@@ -45,7 +47,7 @@ export async function ocrPaginas(
       textos.push(leituras)
       page.cleanup()
       canvas.width = canvas.height = 0 // libera a memória do canvas
-      onProgresso?.(n, doc.numPages)
+      onProgresso?.(textos.length, paginas.length)
     }
   } finally {
     await worker.terminate()
