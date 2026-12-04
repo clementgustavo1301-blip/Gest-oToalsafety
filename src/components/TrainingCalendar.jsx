@@ -10,6 +10,7 @@ import { getTrainingsByCompany, addTraining, updateTraining, deleteTraining, get
 import AddTrainingModal from './AddTrainingModal';
 import EditTrainingModal from './EditTrainingModal';
 import ScheduleModal from './ScheduleModal';
+import { getActivityTypeMeta, resolveActivityType, stripActivityTypeTag } from '../utils/activityTypes';
 
 const getPeriod = (timeStr) => {
   if (!timeStr) return 'manha';
@@ -104,7 +105,9 @@ const TrainingCalendar = ({ companyId, onUpdate }) => {
 
   const cleanDescription = (desc) => {
     if (!desc) return '';
-    return desc.replace(/\[NO_TRAVEL\]/g, '').replace(/\[SHARED_TRIP\]/g, '').replace(/\[RESP2_ID:[^\]]+\]/g, '').trim();
+    return stripActivityTypeTag(
+      desc.replace(/\[NO_TRAVEL\]/g, '').replace(/\[SHARED_TRIP\]/g, '').replace(/\[RESP2_ID:[^\]]+\]/g, '').trim()
+    );
   };
   const getSecondaryResponsible = (desc) => {
     if (!desc) return null;
@@ -315,6 +318,7 @@ const TrainingCalendar = ({ companyId, onUpdate }) => {
 
           const renderCard = (event, periodLabel, periodColor, PeriodIcon) => {
             const sc = STATUS_CONFIG[event.status] || STATUS_CONFIG.agendado;
+            const activityMeta = getActivityTypeMeta(resolveActivityType(event));
             return (
               <div key={event.id} className="card" style={{ animation: 'fadeIn 0.2s ease' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1rem' }}>
@@ -337,6 +341,14 @@ const TrainingCalendar = ({ companyId, onUpdate }) => {
                       }}>
                         <PeriodIcon size={12} /> {periodLabel}
                       </span>
+                      {activityMeta && (
+                        <span style={{
+                          fontSize: '0.6875rem', padding: '0.125rem 0.5rem', borderRadius: '1rem',
+                          backgroundColor: activityMeta.bg, color: activityMeta.color, border: `1px solid ${activityMeta.border}`, fontWeight: '700'
+                        }}>
+                          {activityMeta.label}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <button 

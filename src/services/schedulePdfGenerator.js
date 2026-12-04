@@ -70,6 +70,7 @@ export const cleanDescription = (desc) => {
     .replace(/\[SHARED_TRIP\]/g, '')
     .replace(/\[RESP2_ID:[^\]]+\]/g, '')
     .replace(/\[EXTERNAL_COMPANY:[^\]]+\]/g, '')
+    .replace(/\[ACTIVITY_TYPE:[^\]]+\]/g, '')
     .trim();
 };
 

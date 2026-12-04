@@ -19,6 +19,7 @@ import PublicTrainingEnrollmentPage from './pages/PublicTrainingEnrollmentPage';
 import PublicTrainingSignPage from './pages/PublicTrainingSignPage';
 import ProtectedRoute from './components/ProtectedRoute';
 import ProfileSetup from './components/ProfileSetup';
+import EnterTransition from './components/EnterTransition';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AIProvider } from './context/AIContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -52,6 +53,7 @@ const AppLayout = () => {
   if (!activeLink) {
     return (
       <AIProvider>
+        <EnterTransition />
         <ProfileSetup />
       </AIProvider>
     );
@@ -59,7 +61,8 @@ const AppLayout = () => {
 
   return (
     <AIProvider>
-      <div className="app-layout">
+      <EnterTransition />
+      <div className="app-layout app-layout-enter">
         <MobileTopBar onOpenSidebar={openSidebar} />
         <Sidebar isOpen={isSidebarOpen} onClose={closeSidebar} />
         <div 

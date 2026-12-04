@@ -17,6 +17,7 @@ import {
 } from '../utils/deliverableTiming';
 import { sanitizeErrorMessage } from '../utils/errorPolicy';
 import AddDeliverableModal from './AddDeliverableModal';
+import AddRevisionModal, { isPgrOrPcmso } from './AddRevisionModal';
 import EditDeliverableModal from './EditDeliverableModal';
 import DeliverablesReportModal from './DeliverablesReportModal';
 
@@ -80,6 +81,7 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
   );
   const [uploadingId, setUploadingId] = useState(null);
   const [editingDeliverable, setEditingDeliverable] = useState(null);
+  const [revisingDeliverable, setRevisingDeliverable] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
   const [deletingBulk, setDeletingBulk] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -468,6 +470,13 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
   const handleEditSave = async (id, updates) => {
     await updateDeliverable(id, updates);
     setEditingDeliverable(null);
+    await loadData(false);
+    if (onUpdate) onUpdate();
+  };
+
+  const handleRevisionSave = async (id, updates) => {
+    await updateDeliverable(id, updates);
+    setRevisingDeliverable(null);
     await loadData(false);
     if (onUpdate) onUpdate();
   };
@@ -1040,11 +1049,32 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
                       Tornar Pendente
                     </button>
                   )}
+                  {isPgrOrPcmso(d) && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.preventDefault(); setRevisingDeliverable(d); }}
+                      style={{
+                        padding: '0.25rem 0.5rem',
+                        fontSize: '0.72rem',
+                        borderRadius: 'var(--radius-md)',
+                        backgroundColor: 'transparent',
+                        border: '1px solid var(--border)',
+                        color: 'var(--primary)',
+                        fontWeight: '600',
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        marginLeft: ['pendente', 'agendado', 'em_elaboracao'].includes(d.status) ? 'auto' : '0'
+                      }}
+                      title="Registrar revisão e atualizar validade"
+                    >
+                      + Revisão
+                    </button>
+                  )}
                   <button
                     onClick={() => setEditingDeliverable(d)}
                     style={{
                       background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)',
-                      display: 'flex', transition: 'color 0.2s', padding: '0.375rem', marginLeft: ['pendente', 'agendado', 'em_elaboracao'].includes(d.status) ? 'auto' : '0'
+                      display: 'flex', transition: 'color 0.2s', padding: '0.375rem', marginLeft: (!isPgrOrPcmso(d) && ['pendente', 'agendado', 'em_elaboracao'].includes(d.status)) ? 'auto' : '0'
                     }}
                     onMouseEnter={(e) => e.currentTarget.style.color = 'var(--primary)'}
                     onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-secondary)'}
@@ -1173,11 +1203,20 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
         />
       )}
 
+      {revisingDeliverable && (
+        <AddRevisionModal
+          deliverable={revisingDeliverable}
+          onClose={() => setRevisingDeliverable(null)}
+          onSave={handleRevisionSave}
+        />
+      )}
+
       {showReportModal && (
         <DeliverablesReportModal
           deliverables={deliverables}
           companies={companies}
           contracts={contracts}
+          defaultCompanyId={companyId || 'all'}
           onClose={() => setShowReportModal(false)}
         />
       )}

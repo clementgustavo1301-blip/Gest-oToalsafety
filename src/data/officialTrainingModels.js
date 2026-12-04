@@ -136,11 +136,11 @@ export const OFFICIAL_INSTRUCTORS = [
     "signatureFile": "/signatures/sig_marcondes_albino.png"
   },
   {
-    "id": "maxseul-de-souza",
-    "name": "Maxseul de Souza",
-    "role": "Instrutor de Segurança do Trabalho",
-    "registration": "MTE/SST",
-    "signatureFile": "/signatures/sig_maxseul_de_souza.png"
+    "id": "maxwell-souza-cunha",
+    "name": "Maxwell de Souza Cunha",
+    "role": "Assessor Técnico",
+    "registration": "CPF: 032.825.924-18",
+    "signatureFile": "/signatures/sig_maxwell_souza_cunha.png"
   },
   {
     "id": "paulo-de-abreu",
@@ -162,6 +162,13 @@ export const OFFICIAL_INSTRUCTORS = [
     "role": "Coordenadora Técnica / Instrutora de Saúde & APH",
     "registration": "Coren RN 333018",
     "signatureFile": "/signatures/sig_leiliana_nunes.png"
+  },
+  {
+    "id": "anderson-rodrigo",
+    "name": "Anderson Rodrigo Pereira de Lima",
+    "role": "Bombeiro Civil",
+    "registration": "CPF: 878.654.244-34",
+    "signatureFile": "/signatures/sig_anderson_rodrigo.png"
   }
 ];
 
@@ -225,8 +232,8 @@ export const getInstructorSignatureUrl = (instructorName) => {
   if (norm.includes('luciano') || norm.includes('lopes')) {
     return '/signatures/sig_luciano_lopes.png';
   }
-  if (norm.includes('maxseul')) {
-    return '/signatures/sig_maxseul_de_souza.png';
+  if (norm.includes('maxwell') || norm.includes('maxseul')) {
+    return '/signatures/sig_maxwell_souza_cunha.png';
   }
   if (norm.includes('marcelo')) {
     return '/signatures/sig_marcelo_de_souza.png';
@@ -245,6 +252,9 @@ export const getInstructorSignatureUrl = (instructorName) => {
   }
   if (norm.includes('leiliana')) {
     return '/signatures/sig_leiliana_nunes.png';
+  }
+  if (norm.includes('anderson') || (norm.includes('rodrigo') && norm.includes('lima'))) {
+    return '/signatures/sig_anderson_rodrigo.png';
   }
 
   return '/signatures/sig_eider_gomes.png';

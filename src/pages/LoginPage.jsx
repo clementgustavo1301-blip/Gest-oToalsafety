@@ -3,7 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
 import { sanitizeErrorMessage } from '../utils/errorPolicy';
-import { Building2 } from 'lucide-react';
+import './LoginPage.css';
 
 const LoginPage = () => {
   const [email, setEmail] = useState('');
@@ -46,12 +46,15 @@ const LoginPage = () => {
   };
 
   return (
-    <div style={{
+    <div className="login-page" style={{
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       minHeight: '100vh', backgroundColor: 'var(--background)', padding: '2rem'
     }}>
-      <div className="card" style={{ width: '100%', maxWidth: '400px', padding: '2rem' }}>
-        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+      <div className="login-orb login-orb--one" aria-hidden="true" />
+      <div className="login-orb login-orb--two" aria-hidden="true" />
+
+      <div className="card login-card" style={{ width: '100%', maxWidth: '400px', padding: '2rem' }}>
+        <div className="login-logo" style={{ textAlign: 'center', marginBottom: '2rem' }}>
           <div style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
             margin: '0 auto 1.5rem'
@@ -64,7 +67,7 @@ const LoginPage = () => {
         </div>
 
         <form onSubmit={handleAuth} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div>
+          <div className="login-field" style={{ animationDelay: '0.18s' }}>
             <label className="modal-label" htmlFor="email">E-mail</label>
             <input
               id="email"
@@ -75,7 +78,7 @@ const LoginPage = () => {
               required
             />
           </div>
-          <div>
+          <div className="login-field" style={{ animationDelay: '0.26s' }}>
             <label className="modal-label" htmlFor="password">Senha</label>
             <input
               id="password"
@@ -89,19 +92,24 @@ const LoginPage = () => {
           </div>
 
           {error && (
-            <div style={{ padding: '0.75rem', backgroundColor: '#fee2e2', color: '#dc2626', borderRadius: 'var(--radius-md)', fontSize: '0.875rem' }}>
+            <div className="login-error" style={{ padding: '0.75rem', backgroundColor: '#fee2e2', color: '#dc2626', borderRadius: 'var(--radius-md)', fontSize: '0.875rem' }}>
               {error === 'Invalid login credentials' ? 'E-mail ou senha incorretos.' : error}
             </div>
           )}
 
-          <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: '1rem' }} disabled={loading}>
-            {loading ? 'Carregando...' : (isSignUp ? 'Cadastrar' : 'Entrar')}
+          <button type="submit" className="btn btn-primary login-field" style={{ width: '100%', marginTop: '1rem', animationDelay: '0.34s' }} disabled={loading}>
+            {loading ? (
+              <>
+                <span className="login-spinner" aria-hidden="true" />
+                Entrando...
+              </>
+            ) : (isSignUp ? 'Cadastrar' : 'Entrar')}
           </button>
         </form>
 
         <div style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.875rem' }}>
-          <button 
-            type="button" 
+          <button
+            type="button"
             onClick={() => setIsSignUp(!isSignUp)}
             style={{ color: 'var(--primary)', fontWeight: '500', background: 'none', border: 'none', cursor: 'pointer' }}
           >
@@ -110,7 +118,7 @@ const LoginPage = () => {
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '2rem', gap: '0.5rem', opacity: 0.8 }}>
+      <div className="login-footer" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '2rem', gap: '0.5rem', opacity: 0.8 }}>
         <span style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', fontWeight: '500' }}>by</span>
         <img src="/logo-ecosafety.png" alt="EcoSafety Logo" style={{ width: '130px', height: 'auto', objectFit: 'contain' }} />
       </div>

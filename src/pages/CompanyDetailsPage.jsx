@@ -3,7 +3,8 @@ import { useParams, Link, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Building2, Calendar, FileText,
   Phone, User, Hash, Edit3, UserCheck,
-  ShieldCheck, Clock, CheckCircle2, AlertTriangle, MessageSquare
+  ShieldCheck, Clock, CheckCircle2, AlertTriangle, MessageSquare,
+  Plus, Trash2
 } from 'lucide-react';
 import {
   getCompanyById, getGroups, getTrainingsByCompany,
@@ -20,6 +21,7 @@ import TrainingCalendar from '../components/TrainingCalendar';
 import DeliverablesViewer from '../components/DeliverablesViewer';
 import CompanyChat from '../components/CompanyChat';
 import AddDeliverableModal from '../components/AddDeliverableModal';
+import AddRevisionModal, { isPgrOrPcmso } from '../components/AddRevisionModal';
 import EditDeliverableModal from '../components/EditDeliverableModal';
 import EditCompanyModal from '../components/EditCompanyModal';
 import {
@@ -58,8 +60,14 @@ const CompanyDetailsPage = () => {
   const [showDeliverableModal, setShowDeliverableModal] = useState(false);
   const [deliverableModalMode, setDeliverableModalMode] = useState('single');
   const [editingDeliverable, setEditingDeliverable] = useState(null);
+  const [revisingDeliverable, setRevisingDeliverable] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [chatSummary, setChatSummary] = useState({ totalCount: 0, unreadCount: 0, tableMissing: false });
+  const [showS2210Form, setShowS2210Form] = useState(false);
+  const [s2210Date, setS2210Date] = useState(() => new Date().toISOString().split('T')[0]);
+  const [s2210Desc, setS2210Desc] = useState('');
+  const [s2210Status, setS2210Status] = useState('enviado');
+  const [savingS2210, setSavingS2210] = useState(false);
 
   const loadData = useCallback(async (showLoading = true) => {
     const snap = getCachedSnapshot(companyId);
@@ -177,6 +185,12 @@ const CompanyDetailsPage = () => {
     setEditingDeliverable(null);
   };
 
+  const handleSaveRevision = async (id, updates) => {
+    await updateDeliverable(id, updates);
+    await loadData(false);
+    setRevisingDeliverable(null);
+  };
+
   const handleEditCompany = async (id, updates) => {
     await updateCompany(id, updates);
     await loadData(false);
@@ -278,6 +292,53 @@ const CompanyDetailsPage = () => {
       ...(field === 'gestaoEpi' ? { gestaoSipat: value, gestaoEpi: value } : {}),
       ...(field === 'gestaoS2240' ? { gestaoS2240: value } : {})
     }));
+  };
+
+  const handleAddS2210Event = async (e) => {
+    e.preventDefault();
+    if (!s2210Date || savingS2210) return;
+    setSavingS2210(true);
+    try {
+      const currentEvents = Array.isArray(company?.s2210Events) ? company.s2210Events : [];
+      const newEvent = {
+        id: `s2210-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        date: s2210Date,
+        description: s2210Desc.trim(),
+        status: s2210Status,
+        sentAt: s2210Status === 'enviado' ? new Date().toISOString() : null,
+      };
+      const nextEvents = [newEvent, ...currentEvents].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      await updateCompany(companyId, { s2210Events: nextEvents });
+      setCompany(prev => ({ ...prev, s2210Events: nextEvents }));
+      setS2210Desc('');
+      setS2210Status('enviado');
+      setShowS2210Form(false);
+    } finally {
+      setSavingS2210(false);
+    }
+  };
+
+  const handleToggleS2210Status = async (eventId) => {
+    const currentEvents = Array.isArray(company?.s2210Events) ? company.s2210Events : [];
+    const nextEvents = currentEvents.map((ev) => {
+      if (ev.id !== eventId) return ev;
+      const nextStatus = ev.status === 'enviado' ? 'pendente' : 'enviado';
+      return {
+        ...ev,
+        status: nextStatus,
+        sentAt: nextStatus === 'enviado' ? new Date().toISOString() : null,
+      };
+    });
+    await updateCompany(companyId, { s2210Events: nextEvents });
+    setCompany(prev => ({ ...prev, s2210Events: nextEvents }));
+  };
+
+  const handleDeleteS2210Event = async (eventId) => {
+    if (!window.confirm('Deseja remover este registro de eSocial S-2210?')) return;
+    const currentEvents = Array.isArray(company?.s2210Events) ? company.s2210Events : [];
+    const nextEvents = currentEvents.filter((ev) => ev.id !== eventId);
+    await updateCompany(companyId, { s2210Events: nextEvents });
+    setCompany(prev => ({ ...prev, s2210Events: nextEvents }));
   };
 
 
@@ -732,6 +793,146 @@ const CompanyDetailsPage = () => {
                           Enviado
                         </button>
                       </div>
+
+                      {/* Eventos eSocial S-2210 (CAT) */}
+                      <div style={{ borderTop: '1px dashed var(--border)', paddingTop: '0.65rem', marginTop: '0.15rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                          <span style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+                            S-2210 (CAT / Acidente)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowS2210Form(prev => !prev)}
+                            style={{
+                              display: 'inline-flex', alignItems: 'center', gap: '0.25rem',
+                              padding: '0.25rem 0.6rem', fontSize: '0.72rem', fontWeight: '700',
+                              borderRadius: '999px', border: '1px solid var(--primary)',
+                              backgroundColor: showS2210Form ? 'var(--primary)' : 'var(--primary-light)',
+                              color: showS2210Form ? '#ffffff' : 'var(--primary)', cursor: 'pointer'
+                            }}
+                          >
+                            <Plus size={12} /> {showS2210Form ? 'Fechar' : '+ 2210'}
+                          </button>
+                        </div>
+
+                        {showS2210Form && (
+                          <form
+                            onSubmit={handleAddS2210Event}
+                            style={{
+                              padding: '0.6rem', borderRadius: 'var(--radius-sm, 6px)',
+                              backgroundColor: 'var(--background)', border: '1px solid var(--border)',
+                              display: 'flex', flexDirection: 'column', gap: '0.45rem'
+                            }}
+                          >
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem' }}>
+                              <input
+                                type="date"
+                                value={s2210Date}
+                                onChange={(e) => setS2210Date(e.target.value)}
+                                className="modal-input"
+                                style={{ padding: '0.3rem 0.45rem', fontSize: '0.75rem' }}
+                                required
+                              />
+                              <select
+                                value={s2210Status}
+                                onChange={(e) => setS2210Status(e.target.value)}
+                                className="modal-input"
+                                style={{ padding: '0.3rem 0.45rem', fontSize: '0.75rem', fontWeight: '600' }}
+                              >
+                                <option value="enviado">Feito / Enviado</option>
+                                <option value="pendente">Pendente</option>
+                              </select>
+                            </div>
+                            <input
+                              type="text"
+                              value={s2210Desc}
+                              onChange={(e) => setS2210Desc(e.target.value)}
+                              placeholder="Colaborador / observação da CAT (opcional)"
+                              className="modal-input"
+                              style={{ padding: '0.32rem 0.5rem', fontSize: '0.75rem' }}
+                            />
+                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.4rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => setShowS2210Form(false)}
+                                style={{
+                                  padding: '0.25rem 0.55rem', fontSize: '0.72rem', borderRadius: '6px',
+                                  border: '1px solid var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-secondary)', cursor: 'pointer'
+                                }}
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={savingS2210 || !s2210Date}
+                                style={{
+                                  padding: '0.25rem 0.65rem', fontSize: '0.72rem', fontWeight: '700', borderRadius: '6px',
+                                  border: 'none', backgroundColor: 'var(--primary)', color: '#ffffff', cursor: 'pointer'
+                                }}
+                              >
+                                {savingS2210 ? 'Salvando...' : 'Registrar S-2210'}
+                              </button>
+                            </div>
+                          </form>
+                        )}
+
+                        {Array.isArray(company.s2210Events) && company.s2210Events.length > 0 ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '140px', overflowY: 'auto' }}>
+                            {company.s2210Events.map((ev) => {
+                              const isSent = ev.status === 'enviado';
+                              const formattedDate = ev.date ? ev.date.split('-').reverse().join('/') : '-';
+                              return (
+                                <div
+                                  key={ev.id}
+                                  style={{
+                                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem',
+                                    padding: '0.32rem 0.5rem', borderRadius: '6px',
+                                    backgroundColor: 'var(--background)', border: '1px solid var(--border)', fontSize: '0.72rem'
+                                  }}
+                                >
+                                  <div style={{ minWidth: 0, flex: 1 }}>
+                                    <strong style={{ color: 'var(--text-primary)' }}>{formattedDate}</strong>
+                                    {ev.description && (
+                                      <span style={{ color: 'var(--text-secondary)', marginLeft: '0.35rem' }}>
+                                        • {ev.description}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', flexShrink: 0 }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleS2210Status(ev.id)}
+                                      title="Clique para alternar entre Feito/Enviado e Pendente"
+                                      style={{
+                                        padding: '0.12rem 0.45rem', borderRadius: '999px', fontSize: '0.66rem', fontWeight: '700', cursor: 'pointer',
+                                        backgroundColor: isSent ? '#dcfce7' : '#fef3c7',
+                                        color: isSent ? '#15803d' : '#b45309',
+                                        border: `1px solid ${isSent ? '#86efac' : '#fde68a'}`
+                                      }}
+                                    >
+                                      {isSent ? 'Feito / Enviado' : 'Pendente'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteS2210Event(ev.id)}
+                                      title="Remover S-2210"
+                                      style={{ color: 'var(--danger)', padding: '0.15rem', display: 'inline-flex', cursor: 'pointer' }}
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          !showS2210Form && (
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                              Nenhum evento S-2210 registrado. Clique em &quot;+ 2210&quot; quando houver.
+                            </span>
+                          )
+                        )}
+                      </div>
                     </div>
                   </>
                 );
@@ -818,9 +1019,16 @@ const CompanyDetailsPage = () => {
                               </strong>
                             </span>
                           )}
+                          {prog.ultimaRevisao && (
+                            <span>
+                              Última Revisão: <strong style={{ color: 'var(--primary)' }}>
+                                {new Date(prog.ultimaRevisao).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
+                              </strong>
+                            </span>
+                          )}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                         <span style={{
                           fontSize: '0.75rem', padding: '0.2rem 0.6rem',
                           borderRadius: '1rem', backgroundColor: timing.bg,
@@ -841,6 +1049,21 @@ const CompanyDetailsPage = () => {
                             title="Baixar Anexo"
                           >
                             <FileText size={14} />
+                          </button>
+                        )}
+                        {isPgrOrPcmso(prog) && (
+                          <button
+                            type="button"
+                            onClick={() => setRevisingDeliverable(prog)}
+                            style={{
+                              display: 'flex', alignItems: 'center', gap: '0.2rem',
+                              padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-md)',
+                              backgroundColor: 'transparent', border: '1px solid var(--border)',
+                              fontSize: '0.75rem', color: 'var(--primary)', fontWeight: '500', cursor: 'pointer'
+                            }}
+                            title="Registrar revisão e atualizar nova validade"
+                          >
+                            + Revisão
                           </button>
                         )}
                         <button
@@ -899,6 +1122,14 @@ const CompanyDetailsPage = () => {
           companyId={companyId}
           onClose={() => setEditingDeliverable(null)}
           onSave={handleUpdateDeliverable}
+        />
+      )}
+
+      {revisingDeliverable && (
+        <AddRevisionModal
+          deliverable={revisingDeliverable}
+          onClose={() => setRevisingDeliverable(null)}
+          onSave={handleSaveRevision}
         />
       )}
 

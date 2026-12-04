@@ -278,11 +278,7 @@ const CompaniesPage = () => {
 
               {/* Companies List (Expanded) */}
               {isExpanded && (
-                <div style={{
-                  maxHeight: isExpanded ? '2000px' : '0',
-                  transition: 'max-height 0.3s ease',
-                  overflow: 'hidden',
-                }}>
+                <div>
                   {companiesInGroup.length === 0 ? (
                     <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
                       <p style={{ margin: '0 0 1rem 0' }}>Nenhuma empresa cadastrada neste grupo.</p>

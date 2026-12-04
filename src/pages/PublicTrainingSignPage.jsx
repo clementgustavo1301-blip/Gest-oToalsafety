@@ -830,7 +830,7 @@ export default function PublicTrainingSignPage() {
                   >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', marginBottom: '0.3rem' }}>
                       <span style={{ fontSize: '0.78rem', fontWeight: '800', color: isSelected ? '#7c3aed' : '#0f172a' }}>
-                        👨‍🏫 {instructorsList.length > 1 ? `Instrutor #${idx + 1}` : 'Instrutor(a)'}
+                        👨‍🏫 Instrutor(a)
                       </span>
                       {hasSigned && <CheckCircle2 size={14} color="#10b981" />}
                     </div>

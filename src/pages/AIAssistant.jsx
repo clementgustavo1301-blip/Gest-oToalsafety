@@ -78,7 +78,7 @@ const AIAssistant = () => {
         {messages.filter((_, i) => !(messages.length === 1 && i === 0)).map((msg) => (
           <div key={msg.id} style={{
             width: '100%',
-            maxWidth: '850px',
+            maxWidth: '980px',
             display: 'flex',
             gap: '1.25rem',
             justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
@@ -98,6 +98,8 @@ const AIAssistant = () => {
             
             <div style={{
               maxWidth: msg.role === 'user' ? '70%' : '100%',
+              minWidth: 0,
+              flex: msg.role === 'assistant' ? 1 : 'initial',
               backgroundColor: msg.role === 'user' ? 'var(--surface)' : 'transparent',
               color: 'var(--text-primary)',
               border: msg.role === 'user' ? '1px solid var(--border)' : 'none',
@@ -105,7 +107,8 @@ const AIAssistant = () => {
               padding: msg.role === 'user' ? '0.875rem 1.25rem' : '0.25rem 0',
               fontSize: '1rem',
               lineHeight: 1.6,
-              boxShadow: msg.role === 'user' ? 'var(--shadow-sm)' : 'none'
+              boxShadow: msg.role === 'user' ? 'var(--shadow-sm)' : 'none',
+              overflowX: msg.role === 'assistant' ? 'auto' : 'visible'
             }}>
               {msg.role === 'assistant' ? (
                 <div className="markdown-content">
@@ -119,7 +122,7 @@ const AIAssistant = () => {
         ))}
 
         {isTyping && (
-          <div style={{ width: '100%', maxWidth: '850px', display: 'flex', gap: '1.25rem', alignItems: 'center' }}>
+          <div style={{ width: '100%', maxWidth: '980px', display: 'flex', gap: '1.25rem', alignItems: 'center' }}>
             <div style={{
               width: '36px', height: '36px', borderRadius: '50%',
               background: 'linear-gradient(135deg, var(--primary), var(--info))',
@@ -147,7 +150,7 @@ const AIAssistant = () => {
         background: 'linear-gradient(to top, var(--background) 70%, transparent)'
       }}>
         
-        <div style={{ maxWidth: '850px', margin: '0 auto' }}>
+        <div style={{ maxWidth: '980px', margin: '0 auto' }}>
           {/* Preview do Anexo */}
           {attachedFile && (
             <div style={{
@@ -260,9 +263,10 @@ const AIAssistant = () => {
         .markdown-content li { margin-bottom: 0.25rem; }
         .markdown-content strong { font-weight: 700; color: inherit; }
         .markdown-content h1, .markdown-content h2, .markdown-content h3 { margin-top: 1rem; margin-bottom: 0.5rem; font-weight: 700; }
-        .markdown-content table { border-collapse: collapse; width: 100%; margin-bottom: 0.75rem; font-size: 0.875rem; }
-        .markdown-content th, .markdown-content td { border: 1px solid var(--border); padding: 0.5rem; text-align: left; }
-        .markdown-content th { background-color: rgba(0,0,0,0.05); position: static; }
+        .markdown-content table { display: block; overflow-x: auto; border-collapse: collapse; width: 100%; margin-bottom: 0.9rem; font-size: 0.8125rem; border-radius: 0.5rem; }
+        .markdown-content th, .markdown-content td { border: 1px solid var(--border); padding: 0.45rem 0.65rem; text-align: left; vertical-align: top; }
+        .markdown-content th { background-color: var(--surface); font-weight: 700; white-space: nowrap; position: static; }
+        .markdown-content tbody tr:nth-child(even) { background-color: rgba(148, 163, 184, 0.06); }
       `}</style>
     </div>
   );

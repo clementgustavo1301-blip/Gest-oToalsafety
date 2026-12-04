@@ -20,7 +20,7 @@ const limpa = (s: string | undefined) =>
     .trim()
 
 /** OCR troca letras parecidas com dígitos: O→0, l/I/|→1, S→5, B→8 (só em campos numéricos). */
-const digitosOcr = (s: string | undefined) =>
+export const digitosOcr = (s: string | undefined) =>
   (s ?? '')
     .replace(/[Oo]/g, '0')
     .replace(/[lI|!]/g, '1')
@@ -39,7 +39,7 @@ export function cpfValido(cpf: string): boolean {
   return dv(9) === Number(cpf[9]) && dv(10) === Number(cpf[10])
 }
 
-function dataValida(br: string | undefined): boolean {
+export function dataValida(br: string | undefined): boolean {
   const m = br?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
   if (!m) return false
   const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]))
@@ -47,7 +47,7 @@ function dataValida(br: string | undefined): boolean {
 }
 
 /** dd/mm/aaaa a partir de um trecho com possíveis erros de OCR ("2O/08/2025!") */
-function data(s: string | undefined): string | undefined {
+export function data(s: string | undefined): string | undefined {
   const m = (s ?? '').match(/([\dOolI|]{2})\s*\/\s*([\dOolI|]{2})\s*\/\s*([\dOolI|]{4})/)
   if (!m) return undefined
   return `${digitosOcr(m[1])}/${digitosOcr(m[2])}/${digitosOcr(m[3])}`

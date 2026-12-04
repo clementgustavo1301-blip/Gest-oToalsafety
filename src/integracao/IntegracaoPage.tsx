@@ -3,7 +3,8 @@
  * o QueryClient e o CSS são próprios, para não interferir no resto do sistema.
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { vigiarErros } from './api/diagnostico'
 import { SggErro } from './api/sgg'
 import IntegracaoApp from './IntegracaoApp'
 import './integracao.css'
@@ -23,6 +24,8 @@ function novoQueryClient() {
 
 export default function IntegracaoPage() {
   const [queryClient] = useState(novoQueryClient)
+  // erros de tela vão para o diagnóstico da aba Log (só no navegador)
+  useEffect(() => vigiarErros(), [])
   return (
     <QueryClientProvider client={queryClient}>
       <div className="integracao">

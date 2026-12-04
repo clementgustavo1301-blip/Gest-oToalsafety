@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useDados, useSggEmpresa } from './api/queries'
 import { AjudaEscopo } from './components/AjudaEscopo'
 import { Card, Carregando } from './components/ui'
+import { EtapaAso } from './etapas/EtapaAso'
 import { EtapaAvaliacoes } from './etapas/EtapaAvaliacoes'
 import { EtapaCargos } from './etapas/EtapaCargos'
 import { EtapaCatalogos } from './etapas/EtapaCatalogos'
@@ -21,6 +22,7 @@ const ETAPAS = [
   { id: 'avaliacoes', nome: 'Avaliação de riscos' },
   { id: 'exames', nome: 'Exames (modelo)' },
   { id: 'recomendacoes', nome: 'Recomendação de exames' },
+  { id: 'aso', nome: 'ASO' },
   { id: 'log', nome: 'Log' },
 ] as const
 type EtapaId = (typeof ETAPAS)[number]['id']
@@ -43,8 +45,8 @@ export default function IntegracaoApp() {
     cnpj && setConfig((c) => ({ ...c, empresaVinculada: { ...c.empresaVinculada, [cnpj]: id } }))
   const [ajudaEscopo, setAjudaEscopo] = useState(false)
 
-  // Funcionários usa a própria ficha (com a empresa dela), não depende do PGR carregado
-  const precisaDados = etapa !== 'docs' && etapa !== 'log' && etapa !== 'funcionarios'
+  // Funcionários e ASO usam os próprios PDFs, não dependem do PGR carregado
+  const precisaDados = etapa !== 'docs' && etapa !== 'log' && etapa !== 'funcionarios' && etapa !== 'aso'
   const precisaSgg = ['setores', 'cargos', 'avaliacoes', 'recomendacoes'].includes(etapa)
   const semVinculo = precisaSgg && !!d && !idSgg
 
@@ -137,6 +139,10 @@ export default function IntegracaoApp() {
               }
             />}
           {etapa === 'log' && <EtapaLog />}
+          {/* sempre montada: trocar de etapa não perde os PDFs nem interrompe o envio */}
+          <div className="etapa-viva" hidden={etapa !== 'aso'}>
+            <EtapaAso />
+          </div>
           {etapa === 'funcionarios' && <EtapaFuncionarios dados={d} config={config} setConfig={setConfig} />}
           {precisaDados && dados.isPending && <Carregando />}
           {precisaDados && (dados.isError || (dados.isSuccess && !d)) && (
