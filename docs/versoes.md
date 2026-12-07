@@ -4,6 +4,7 @@
 
 O sistema tem versão no formato **`MAIOR.MENOR.CORREÇÃO`** ([SemVer](https://semver.org/lang/pt-BR/)), por exemplo `1.4.2`.
 A versão fica **no próprio sistema**: no `package.json`, no rodapé do menu (`v1.4.2`; passando o mouse, mostra o commit do build) e no [`CHANGELOG.md`](../CHANGELOG.md), com o que mudou em cada versão.
+Clicando na versão do menu abre **"Novidades do sistema"**, que mostra o `CHANGELOG.md` dentro do sistema (`src/components/Novidades.tsx`): o que for escrito lá aparece para quem usa, a partir do próximo deploy.
 
 O lançamento é **manual** e **nada fica fora do sistema**: sem tag, Release, Action ou bot no GitHub (decisão do usuário).
 
