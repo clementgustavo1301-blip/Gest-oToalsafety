@@ -116,6 +116,7 @@ body:has(.portal) .tsqd-open-btn-container { display: none; }
   .pc-entrar { max-width: 380px; margin: 48px auto; display: flex; flex-direction: column; gap: 14px; }
   .pc-entrar input { width: 100%; box-sizing: border-box; }
   .pc-previa { margin: 0; }
+  .pc-nota { margin: 0; }
 }
 @media (max-width: 640px) {
   .portal-cliente .pc-conteudo { padding: 14px 14px calc(88px + env(safe-area-inset-bottom)); }

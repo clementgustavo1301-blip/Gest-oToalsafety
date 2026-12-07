@@ -13,7 +13,7 @@ import { helper } from './lib/tabela'
 import { ColunasSvg, Icone } from './Svg'
 import { AneisProgramas, Bloco, Curva, VisaoGeral, type AbaDestino, type Resumo } from './VisaoGeral'
 import {
-  CATEGORIAS, categoria, dataBr, hojeIso, mes, meses, pendencias, plural, primeiroNome, PROGRAMAS, sitEvento, sitExames, sitPrograma, SITS_EVENTO,
+  CATEGORIAS, categoria, dataBr, hojeIso, mes, meses, nomeProprio, pendencias, plural, primeiroNome, PROGRAMAS, sitEvento, sitExames, sitPrograma, SITS_EVENTO,
   SITS_PROGRAMA, somarDias, TIPOS_EVENTO, tiposEvento, validadePrograma,
   type Agendamento, type Categoria, type Evento, type Exame, type ItemAgenda, type Pendencia, type Programa, type Sistema, type SitPrograma,
 } from './regras'
@@ -119,13 +119,12 @@ export function Portal({ s, onSair }: { s: DadosPortal; onSair?: () => void }) {
     // a mesma pessoa tem uma linha no SGG por sala/exame: no calendário é um item por pessoa e dia
     ...agruparAgenda(agenda.itens).map((l) => {
       const a = l[0]
-      const nome = quem(a.idSgg, a.func)
-      const salas = [...new Set(l.map((x) => x.agenda).filter(Boolean))]
+      const nome = nomeProprio(quem(a.idSgg, a.func))
       return {
         id: `a${a.id}`, data: a.data, exame: true, pessoa: a.func ? `${a.idSgg}|${a.func}` : a.id,
         hora: l.map((x) => x.hora).filter(Boolean).sort()[0] ?? '',
         titulo: ['Exame', a.tipo.toLowerCase(), a.func ? `· ${primeiroNome(nome)}` : ''].filter(Boolean).join(' '),
-        nome, empresa: empDoSgg.get(a.idSgg) ?? '', extra: salas.length > 1 ? plural(salas.length, 'sala', 'salas') : salas[0],
+        nome, motivo: a.tipo.toLowerCase(), empresa: empDoSgg.get(a.idSgg) ?? '',
         situacao: sitExames(l.map((x) => x.situacao), a.data < hoje), feito: l.every((x) => x.situacao === 'Atendido'), tipos: ['Exame'],
       }
     }),
@@ -183,7 +182,9 @@ export function Portal({ s, onSair }: { s: DadosPortal; onSair?: () => void }) {
         </>
       )}
       {semSgg.length > 0 && (
-        <p className="aviso">Ainda sem ASOs e exames nesta página: {semSgg.map((e) => e.nome).join(', ')}.</p>
+        <p className="muted pequeno pc-nota">
+          Os exames de {semSgg.map((e) => e.nome).join(', ').replace(/, ([^,]*)$/, ' e $1')} ainda não aparecem aqui.
+        </p>
       )}
 
       {aba === 'geral' && (

@@ -185,8 +185,8 @@ export const primeiroNome = (s: string) => s.split(' ')[0].toLowerCase().replace
 export interface ItemAgenda {
   id: string; data: string; hora: string; titulo: string; empresa: string; situacao: string; feito: boolean; tipos: string[]
   exame: boolean
-  /** chave da pessoa (para contar) e nome completo, só nos exames */
-  pessoa?: string; nome?: string; extra?: string
+  /** chave da pessoa (para contar), nome completo e motivo (admissional, periódico…), só nos exames */
+  pessoa?: string; nome?: string; motivo?: string
 }
 /** Ordem validada para daltonismo; o nome do tipo sempre aparece ao lado da cor. */
 const CORES_AGENDA: Record<string, string> = {
@@ -195,11 +195,16 @@ const CORES_AGENDA: Record<string, string> = {
 }
 export const TIPOS_AGENDA = Object.keys(CORES_AGENDA)
 export const corTipo = (t: string) => CORES_AGENDA[t] ?? CORES_AGENDA.Outro
-/** O SGG dá uma situação por sala; para o cliente é uma frase só. */
+/** O SGG dá uma situação por sala; para o cliente é uma palavra só (sem falar de salas). */
 export function sitExames(sits: string[], passou: boolean) {
   const n = sits.filter((s) => s === 'Atendido').length
-  if (n === sits.length) return 'Atendido'
-  if (n) return `Atendido em ${n} de ${sits.length} salas`
-  const s = ['Faltou', 'Em Atendimento', 'Aguardando', 'Agendado'].find((x) => sits.includes(x)) ?? sits[0]
-  return passou && (s === 'Agendado' || s === 'Aguardando') ? 'Aguardando confirmação' : s
+  if (n === sits.length) return 'Feito'
+  if (n || sits.includes('Em Atendimento')) return passou ? 'Feito em parte' : 'Em andamento'
+  if (sits.includes('Faltou')) return 'Faltou'
+  if (sits.includes('Aguardando')) return passou ? 'Sem confirmação' : 'Em andamento'
+  return passou ? 'Sem confirmação' : 'Agendado'
 }
+/** "ELTON DE ARAUJO" → "Elton de Araujo" */
+export const nomeProprio = (s: string) =>
+  s.toLowerCase().replace(/\s+/g, ' ').trim().replace(/(^|\s)(\p{L})/gu, (_m, a: string, c: string) => a + c.toUpperCase())
+    .replace(/ (D[aeo]s?|E) /g, (m) => m.toLowerCase())
