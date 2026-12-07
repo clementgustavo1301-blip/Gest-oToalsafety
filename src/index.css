@@ -1270,6 +1270,8 @@ table tbody tr:last-child td {
 }
 
 .sidebar--collapsed .sidebar__version { padding: 0; text-align: center; font-size: 0.55rem; }
+a.sidebar__version { display: block; text-decoration: none; }
+a.sidebar__version:hover { opacity: 1; color: var(--primary); text-decoration: underline; }
 .sidebar--collapsed .sidebar__footer { padding: 0.25rem 0.15rem; }
 .sidebar--collapsed .sidebar__utility { justify-content: center; }
 .sidebar--collapsed .sidebar__utility span { display: none; }

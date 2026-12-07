@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Building2, UserCheck, ShieldCheck, Clock } from 'lucide-react';
 import { getProfiles } from '../services/storageService';
+import AcessoPortal from './AcessoPortal';
 
 const VISITAS_OPCOES = [
   { value: '7', label: '7 dias (Semanal)' },
@@ -173,6 +174,9 @@ const AddGroupModal = ({ onClose, onSave, initialGroup = null }) => {
                 </span>
               </div>
             </div>
+
+            {/* Portal do cliente: só para grupo já criado */}
+            {initialGroup?.id && <AcessoPortal grupoId={initialGroup.id} />}
           </div>
 
           <div className="modal-footer">

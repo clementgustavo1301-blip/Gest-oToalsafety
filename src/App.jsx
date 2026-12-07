@@ -36,6 +36,8 @@ const SstTvControlCenterPage = lazy(() => import('./pages/SstTvControlCenterPage
 const IPASystem = lazy(() => import('./App.tsx'));
 const IntegracaoPage = lazy(() => import('./integracao/IntegracaoPage.tsx'));
 const TotalsafetyPage = lazy(() => import('./totalsafety/TotalsafetyPage.tsx'));
+const NovidadesPage = lazy(() => import('./novidades/NovidadesPage.tsx'));
+const PortalClientePage = lazy(() => import('./portal-cliente/PortalClientePage.tsx'));
 
 // Novo componente para proteger o layout dependendo do perfil
 const AppLayout = () => {
@@ -184,6 +186,12 @@ const AppLayout = () => {
                 </ProtectedRoute>
               } />
             ))}
+            {/* novidades do sistema: qualquer setor logado (link na versão do rodapé do menu) */}
+            <Route path="/novidades" element={
+              <ProtectedRoute>
+                <NovidadesPage />
+              </ProtectedRoute>
+            } />
             <Route path="/sst/tv" element={
               <ProtectedRoute allowedSectors={['SST', 'Diretoria', 'Admin', 'IPA']}>
                 <SstTvControlCenterPage />
@@ -211,6 +219,12 @@ function App() {
           <Route path="/inscricao-treinamento/:turmaId" element={<PublicTrainingEnrollmentPage />} />
           <Route path="/assinar-turma" element={<PublicTrainingSignPage />} />
           <Route path="/assinar-turma/:turmaId" element={<PublicTrainingSignPage />} />
+          {/* Portal do cliente: login próprio (e-mail e senha do acesso), não usa o login da equipe */}
+          <Route path="/portal" element={
+            <Suspense fallback={<div style={{ padding: '2rem', textAlign: 'center' }}>Carregando...</div>}>
+              <PortalClientePage />
+            </Suspense>
+          } />
 
           {/* Rotas Protegidas */}
           <Route path="/*" element={

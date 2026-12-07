@@ -10,9 +10,10 @@ Gestão de SST e saúde ocupacional dos clientes da Ecosafety:
 - **convocações**, **CAT** (comunicação de acidente, com formulário público), **estoque** e **chat por empresa**;
 - módulo **IPA**: operação de campo de saúde ocupacional (unidade móvel, campanhas, palestras, clínicas parceiras, ASOs, SOC);
 - **Integração SGG**: leitura de PGR/PCMSO, ficha de funcionário e ASO assinado, e cadastro no SGG ([detalhes](integracao-sgg.md));
+- **Portal do cliente** (`/portal`): o cliente vê a própria situação de SST com login próprio, criado na edição do grupo ou da empresa ([detalhes](portal-cliente.md));
 - **Totalsafety**: contratos Totalsafety ganhos no ClickUp → grupo/empresas, entregáveis, treinamentos, integração e acompanhamento ([detalhes](totalsafety.md)).
 
-Versão atual no `package.json` e no rodapé do menu; histórico no [`CHANGELOG.md`](../CHANGELOG.md) ([como lançar](versoes.md)).
+Versão atual no `package.json` e no rodapé do menu; histórico na tela **Novidades** (`/novidades`, clique na versão), vindo de `src/novidades/changelog.json`; o [`CHANGELOG.md`](../CHANGELOG.md) é gerado dele ([como lançar](versoes.md)).
 
 Marcas no código: **TotalSafety** (SST), **EcoClinic** (clínica), **EcoIA** (assistente de IA).
 
@@ -25,14 +26,14 @@ Marcas no código: **TotalSafety** (SST), **EcoClinic** (clínica), **EcoIA** (a
 | Deploy | Vercel, pela integração com o GitHub (push na `main` = produção; PR = preview) |
 | CI | só `.github/workflows/keep_alive.yml` (consulta o Supabase a cada 3 dias para o projeto não pausar) |
 | Qualidade | `npm run lint` (oxlint); `npm run build` roda `tsc -b` + Vite; testes: `npm test` (Vitest) e `npm run test:aso` |
-| Versão | SemVer manual: `package.json` + `CHANGELOG.md` + tag `vX.Y.Z` ([como lançar](versoes.md)) |
+| Versão | SemVer manual, só no sistema: `package.json` + `src/novidades/changelog.json` (tela Novidades; gera o `CHANGELOG.md`) + rodapé do menu ([como lançar](versoes.md)) |
 
 ## Rotas
 A raiz é `src/main.jsx` → `src/App.jsx`. O módulo IPA (`src/App.tsx`) é carregado sob demanda em `/ipa/*`.
 
 | Tipo | Rotas |
 |---|---|
-| Públicas | `/login`, `/cat-form`, `/inscricao[/:turmaId]`, `/inscricao-treinamento[/:turmaId]`, `/assinar-turma[/:turmaId]` |
+| Públicas | `/login`, `/cat-form`, `/inscricao[/:turmaId]`, `/inscricao-treinamento[/:turmaId]`, `/assinar-turma[/:turmaId]`, `/portal` (Portal do cliente, login próprio) |
 | Protegidas | `/` (Dashboard), `/calendar`, `/companies`, `/company/:companyId`, `/deliverables`, `/inventory`, `/ai-assistant`, `/convocations`, `/contacts`, `/schedule-generator`, `/exams-budget`, `/reports`, `/settings`, `/team`, `/storage`, `/cat`, `/certificates`, `/training-certificates`, `/sst/tv`, `/integracao`, `/totalsafety[/:totalsafetyId]` |
 | IPA | `/ipa`, `/ipa/tv`, `/ipa/calendar`, `/ipa/map`, `/ipa/campaigns`, `/ipa/partners`, `/ipa/reports` |
 
