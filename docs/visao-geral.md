@@ -26,7 +26,7 @@ Marcas no código: **TotalSafety** (SST), **EcoClinic** (clínica), **EcoIA** (a
 | Deploy | Vercel, pela integração com o GitHub (push na `main` = produção; PR = preview) |
 | CI | só `.github/workflows/keep_alive.yml` (consulta o Supabase a cada 3 dias para o projeto não pausar) |
 | Qualidade | `npm run lint` (oxlint); `npm run build` roda `tsc -b` + Vite; testes: `npm test` (Vitest) e `npm run test:aso` |
-| Versão | SemVer manual: `package.json` + `CHANGELOG.md` + tag `vX.Y.Z` ([como lançar](versoes.md)) |
+| Versão | SemVer manual, só no sistema: `package.json` + `CHANGELOG.md` + rodapé do menu ([como lançar](versoes.md)) |
 
 ## Rotas
 A raiz é `src/main.jsx` → `src/App.jsx`. O módulo IPA (`src/App.tsx`) é carregado sob demanda em `/ipa/*`.
