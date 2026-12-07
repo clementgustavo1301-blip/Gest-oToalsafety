@@ -48,6 +48,10 @@ export function bancoFalso(inicial = {}) {
       }
       if (modo === 'update') {
         const alvo = filtrar()
+        // índice único, como no Postgres
+        for (const c of unicos[tabela] ?? []) {
+          if (c in valores && linhas().some((l) => !alvo.includes(l) && l[c] === valores[c])) return { data: null, error: { code: '23505', message: 'duplicado' } }
+        }
         for (const l of alvo) Object.assign(l, valores)
         return { data: alvo.map(recortar), error: null }
       }

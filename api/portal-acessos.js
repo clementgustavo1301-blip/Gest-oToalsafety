@@ -5,6 +5,8 @@
 //   POST /api/portal-acessos  { acao: 'criar', grupo | empresa, email }   → { acesso, senha }  (senha só desta vez)
 //   POST /api/portal-acessos  { acao: 'criar', grupo, empresas: [ids], email } → só essas empresas do grupo
 //        (uma só vira acesso da empresa; várias viram acesso do grupo "restrito" a elas)
+//   POST /api/portal-acessos  { acao: 'editar', id, email?, grupo?, empresas? } → muda o e-mail e/ou o que vê,
+//        sempre dentro do mesmo grupo (sem empresas = grupo todo)
 //   POST /api/portal-acessos  { acao: 'resetar', id }                       → { senha }          (senha só desta vez)
 //   POST /api/portal-acessos  { acao: 'ativo', id, ativo }
 //
@@ -110,6 +112,7 @@ export async function POST(request) {
   }
   try {
     if (corpo?.acao === 'criar') return await criar(e, corpo);
+    if (corpo?.acao === 'editar') return await editar(e, corpo);
     if (corpo?.acao === 'resetar') return await resetar(e, corpo);
     if (corpo?.acao === 'ativo') return await mudarAtivo(e, corpo);
     return resposta(400, { ok: false, erro: 'Ação inválida' });
@@ -131,15 +134,11 @@ async function criar({ sb, usuario }, corpo) {
   // algumas empresas do grupo: todas têm que ser do grupo
   let escolhidas = null;
   if (corpo.empresas !== undefined) {
-    const lista = Array.isArray(corpo.empresas) ? [...new Set(corpo.empresas)] : [];
-    if (alvo.tabela !== 'groups' || !lista.length || !lista.every((id) => typeof id === 'string' && UUID.test(id))) {
-      return resposta(400, { ok: false, erro: 'Escolha as empresas do grupo' });
-    }
-    const { data: doGrupo, error: e2 } = await sb.from('companies').select('id').eq('group_id', alvo.id).in('id', lista);
-    if (e2) throw e2;
-    if ((doGrupo || []).length !== lista.length) return resposta(400, { ok: false, erro: 'Empresa fora do grupo' });
-    if (lista.length === 1) alvo = { coluna: 'company_id', id: lista[0], tabela: 'companies' };
-    else escolhidas = lista;
+    if (alvo.tabela !== 'groups') return resposta(400, { ok: false, erro: 'Escolha as empresas do grupo' });
+    const v = await validarEmpresas(sb, alvo.id, corpo.empresas);
+    if (v.erro) return v.erro;
+    if (v.lista.length === 1) alvo = { coluna: 'company_id', id: v.lista[0], tabela: 'companies' };
+    else escolhidas = v.lista;
   }
 
   const senha = gerarSenha();
@@ -160,6 +159,88 @@ async function criar({ sb, usuario }, corpo) {
     return resposta(200, { ok: true, acesso: { ...data, empresas: escolhidas }, senha });
   }
   return resposta(200, { ok: true, acesso: data, senha });
+}
+
+/** Lista de empresas escolhidas: ids válidos, sem repetir, todas do grupo. { lista } ou { erro: Response }. */
+async function validarEmpresas(sb, grupo, empresas) {
+  const lista = Array.isArray(empresas) ? [...new Set(empresas)] : [];
+  if (!lista.length || !lista.every((id) => typeof id === 'string' && UUID.test(id))) {
+    return { erro: resposta(400, { ok: false, erro: 'Escolha as empresas do grupo' }) };
+  }
+  const { data, error } = await sb.from('companies').select('id').eq('group_id', grupo).in('id', lista);
+  if (error) throw error;
+  if ((data || []).length !== lista.length) return { erro: resposta(400, { ok: false, erro: 'Empresa fora do grupo' }) };
+  return { lista };
+}
+
+/**
+ * Muda o e-mail e/ou o que o acesso vê. O que vê só muda dentro do grupo em que o acesso já está (não passa um
+ * acesso para outro cliente). A ordem das gravações nunca deixa o acesso ver mais do que o pedido no meio do caminho.
+ */
+async function editar({ sb }, corpo) {
+  if (!UUID.test(corpo.id ?? '')) return resposta(404, { ok: false, erro: 'Acesso não encontrado' });
+  const { data: a, error } = await sb.from('portal_acessos').select('id, group_id, company_id, restrito').eq('id', corpo.id).maybeSingle();
+  if (error) throw error;
+  if (!a) return resposta(404, { ok: false, erro: 'Acesso não encontrado' });
+
+  let email = null;
+  if (corpo.email !== undefined) {
+    email = normalizarEmail(corpo.email);
+    if (!emailValido(email)) return resposta(400, { ok: false, erro: 'E-mail inválido' });
+  }
+  let novo = null; // { grupo } | { grupo, empresas: [...] } | { empresa }
+  if (corpo.grupo !== undefined) {
+    if (!UUID.test(corpo.grupo ?? '')) return resposta(400, { ok: false, erro: 'Grupo inválido' });
+    let grupoAtual = a.group_id;
+    if (!grupoAtual) {
+      const { data: c, error: e1 } = await sb.from('companies').select('group_id').eq('id', a.company_id).maybeSingle();
+      if (e1) throw e1;
+      grupoAtual = c?.group_id ?? null;
+    }
+    if (grupoAtual !== corpo.grupo) return resposta(400, { ok: false, erro: 'Esse acesso é de outro grupo' });
+    if (corpo.empresas === undefined || corpo.empresas === null) novo = { grupo: corpo.grupo };
+    else {
+      const v = await validarEmpresas(sb, corpo.grupo, corpo.empresas);
+      if (v.erro) return v.erro;
+      novo = v.lista.length === 1 ? { empresa: v.lista[0] } : { grupo: corpo.grupo, empresas: v.lista };
+    }
+  }
+  if (!email && !novo) return resposta(400, { ok: false, erro: 'Nada para mudar' });
+
+  const atualizar = async (valores) => {
+    const { error: e } = await sb.from('portal_acessos').update(valores).eq('id', a.id);
+    if (e?.code === '23505') return resposta(409, { ok: false, erro: 'Esse e-mail já tem acesso ao portal' });
+    if (e) throw e;
+    return null;
+  };
+  const limparEscolhidas = async () => {
+    const { error: e } = await sb.from('portal_acesso_empresas').delete().eq('acesso_id', a.id);
+    if (e) throw e;
+  };
+
+  if (email) {
+    const r = await atualizar({ email });
+    if (r) return r;
+  }
+  if (novo?.empresas) {
+    // primeiro restringe (sem empresas = não vê nada), depois troca a lista
+    const r = await atualizar({ group_id: novo.grupo, company_id: null, restrito: true });
+    if (r) return r;
+    await limparEscolhidas();
+    const { error: e } = await sb.from('portal_acesso_empresas').insert(novo.empresas.map((company_id) => ({ acesso_id: a.id, company_id })));
+    if (e) throw e;
+  } else if (novo?.empresa) {
+    const r = await atualizar({ company_id: novo.empresa, group_id: null, restrito: false });
+    if (r) return r;
+    await limparEscolhidas();
+  } else if (novo?.grupo) {
+    await limparEscolhidas();
+    const r = await atualizar({ group_id: novo.grupo, company_id: null, restrito: false });
+    if (r) return r;
+  }
+  const { data: final, error: e2 } = await sb.from('portal_acessos').select(CAMPOS).eq('id', a.id).maybeSingle();
+  if (e2) throw e2;
+  return resposta(200, { ok: true, acesso: { ...final, ...(novo?.empresas ? { empresas: novo.empresas } : {}) } });
 }
 
 async function lerAcesso(sb, id) {

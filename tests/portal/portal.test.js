@@ -620,3 +620,69 @@ describe('acesso com algumas empresas do grupo (restrito)', () => {
     expect((await (await equipe('GET', { query: `?empresa=${E2}` })).json()).acessosDoGrupo).toBe(1)
   })
 })
+
+describe('editar acesso', () => {
+  beforeEach(() => {
+    acesso.sb.tabelas.companies.push({ id: E4, name: 'EMPRESA TESTE QUATRO', cnpj: '44.444.444/0001-44', group_id: G1 })
+  })
+  const editar = (corpo) => equipe('POST', { corpo: { acao: 'editar', ...corpo } })
+  const ve = async (c) => (await (await dados(c)).json()).empresas.map((e) => e.id).sort()
+  async function criarEEntrar(corpo) {
+    const b = await (await equipe('POST', { corpo: { acao: 'criar', email: 'ed@teste.com', ...corpo } })).json()
+    return { id: b.acesso.id, senha: b.senha, c: cookieDaResposta(await entrar('ed@teste.com', b.senha)) }
+  }
+
+  it('grupo todo → empresas escolhidas → uma empresa → grupo todo, valendo na sessão aberta', async () => {
+    const { id, c } = await criarEEntrar({ grupo: G1 })
+    expect(await ve(c)).toEqual([E1, E2, E4].sort())
+    expect((await editar({ id, grupo: G1, empresas: [E1, E4] })).status).toBe(200)
+    expect(await ve(c)).toEqual([E1, E4].sort())
+    expect((await editar({ id, grupo: G1, empresas: [E2] })).status).toBe(200)
+    expect(await ve(c)).toEqual([E2])
+    expect(acesso.sb.tabelas.portal_acesso_empresas).toHaveLength(0)
+    expect((await editar({ id, grupo: G1, empresas: [E1, E2] })).status).toBe(200)
+    expect(await ve(c)).toEqual([E1, E2].sort())
+    expect((await editar({ id, grupo: G1 })).status).toBe(200)
+    expect(await ve(c)).toEqual([E1, E2, E4].sort())
+    expect(acesso.sb.tabelas.portal_acesso_empresas).toHaveLength(0)
+  })
+  it('não passa o acesso para outro grupo nem escolhe empresa de outro cliente', async () => {
+    const { id, c } = await criarEEntrar({ grupo: G1 })
+    expect((await editar({ id, grupo: G2 })).status).toBe(400)
+    expect((await editar({ id, grupo: G2, empresas: [E3] })).status).toBe(400)
+    expect((await editar({ id, grupo: G1, empresas: [E1, E3] })).status).toBe(400)
+    expect(await ve(c)).toEqual([E1, E2, E4].sort())
+    // acesso de empresa do G1 também não vai para o G2
+    const emp = await (await equipe('POST', { corpo: { acao: 'criar', empresa: E1, email: 'emp@teste.com' } })).json()
+    expect((await editar({ id: emp.acesso.id, grupo: G2, empresas: [E3] })).status).toBe(400)
+    expect(JSON.stringify(acesso.sb.tabelas.portal_acessos)).not.toContain(G2)
+  })
+  it('acesso de empresa vira grupo todo do próprio grupo', async () => {
+    const { id, c } = await criarEEntrar({ empresa: E2 })
+    expect((await editar({ id, grupo: G1 })).status).toBe(200)
+    expect(await ve(c)).toEqual([E1, E2, E4].sort())
+  })
+  it('muda o e-mail: o novo entra, o antigo não; e-mail repetido → 409', async () => {
+    const { id, senha, c } = await criarEEntrar({ grupo: G1 })
+    await equipe('POST', { corpo: { acao: 'criar', grupo: G1, email: 'outro@teste.com' } })
+    expect((await editar({ id, email: 'Outro@teste.com' })).status).toBe(409)
+    expect((await editar({ id, email: 'sem-arroba' })).status).toBe(400)
+    const b = await (await editar({ id, email: ' Novo@Teste.com ' })).json()
+    expect(b.acesso.email).toBe('novo@teste.com')
+    expect(b.acesso).not.toHaveProperty('senha_hash')
+    expect((await entrar('ed@teste.com', senha)).status).toBe(401)
+    expect((await entrar('novo@teste.com', senha)).status).toBe(200)
+    expect((await dados(c)).status).toBe(200)
+  })
+  it('sem acesso da equipe → 403, nada muda', async () => {
+    const { id } = await criarEEntrar({ grupo: G1 })
+    acesso.resultado = [403, 'L403', 'Sem acesso']
+    expect((await editar({ id, grupo: G1, empresas: [E1, E2] })).status).toBe(403)
+    expect(acesso.sb.tabelas.portal_acessos[0].restrito).toBe(false)
+  })
+  it('nada para mudar ou acesso inexistente', async () => {
+    const { id } = await criarEEntrar({ grupo: G1 })
+    expect((await editar({ id })).status).toBe(400)
+    expect((await editar({ id: '99999999-9999-4999-8999-999999999999', email: 'a@b.com' })).status).toBe(404)
+  })
+})
