@@ -1,5 +1,6 @@
 {
   "git": { "deploymentEnabled": { "feat/totalsafety": false } },
+  "functions": { "api/portal.js": { "maxDuration": 60 } },
   "crons": [
     {
       "path": "/api/cron-report",

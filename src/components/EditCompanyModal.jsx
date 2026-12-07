@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Building2, MapPin, Loader2, CheckCircle2, UserCheck, LifeBuoy } from 'lucide-react';
 import { getProfiles } from '../services/storageService';
+import AcessoPortal from './AcessoPortal';
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -690,6 +691,8 @@ const EditCompanyModal = ({ company, group = null, onClose, onSave }) => {
               </div>
             </div>
 
+            {/* Portal do cliente: acesso só desta empresa */}
+            {company?.id && <AcessoPortal empresaId={company.id} />}
           </div>
 
           <div className="modal-footer">

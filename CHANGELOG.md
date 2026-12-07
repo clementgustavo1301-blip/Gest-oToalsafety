@@ -7,6 +7,9 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Não lançado]
 
+### Novidades
+- **Portal do cliente** (`/portal`): o cliente entra com e-mail e senha e vê visão geral, ASOs e exames, treinamentos e visitas, programas legais e calendário do seu grupo ou empresa. O acesso é criado na edição do grupo ou da empresa ("Acesso ao portal do cliente"), com senha gerada pelo sistema e mostrada uma vez; dá para resetar a senha, desativar e ver como o cliente.
+
 ## [1.0.0] - 2026-12-07
 
 Primeira versão numerada. Reúne o que já estava em produção nesta data.

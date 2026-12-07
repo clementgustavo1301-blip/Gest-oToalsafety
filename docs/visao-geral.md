@@ -10,6 +10,7 @@ Gestão de SST e saúde ocupacional dos clientes da Ecosafety:
 - **convocações**, **CAT** (comunicação de acidente, com formulário público), **estoque** e **chat por empresa**;
 - módulo **IPA**: operação de campo de saúde ocupacional (unidade móvel, campanhas, palestras, clínicas parceiras, ASOs, SOC);
 - **Integração SGG**: leitura de PGR/PCMSO, ficha de funcionário e ASO assinado, e cadastro no SGG ([detalhes](integracao-sgg.md));
+- **Portal do cliente** (`/portal`): o cliente vê a própria situação de SST com login próprio, criado na edição do grupo ou da empresa ([detalhes](portal-cliente.md));
 - **Totalsafety**: contratos Totalsafety ganhos no ClickUp → grupo/empresas, entregáveis, treinamentos, integração e acompanhamento ([detalhes](totalsafety.md)).
 
 Versão atual no `package.json` e no rodapé do menu; histórico no [`CHANGELOG.md`](../CHANGELOG.md) ([como lançar](versoes.md)).
@@ -32,7 +33,7 @@ A raiz é `src/main.jsx` → `src/App.jsx`. O módulo IPA (`src/App.tsx`) é car
 
 | Tipo | Rotas |
 |---|---|
-| Públicas | `/login`, `/cat-form`, `/inscricao[/:turmaId]`, `/inscricao-treinamento[/:turmaId]`, `/assinar-turma[/:turmaId]` |
+| Públicas | `/login`, `/cat-form`, `/inscricao[/:turmaId]`, `/inscricao-treinamento[/:turmaId]`, `/assinar-turma[/:turmaId]`, `/portal` (Portal do cliente, login próprio) |
 | Protegidas | `/` (Dashboard), `/calendar`, `/companies`, `/company/:companyId`, `/deliverables`, `/inventory`, `/ai-assistant`, `/convocations`, `/contacts`, `/schedule-generator`, `/exams-budget`, `/reports`, `/settings`, `/team`, `/storage`, `/cat`, `/certificates`, `/training-certificates`, `/sst/tv`, `/integracao`, `/totalsafety[/:totalsafetyId]` |
 | IPA | `/ipa`, `/ipa/tv`, `/ipa/calendar`, `/ipa/map`, `/ipa/campaigns`, `/ipa/partners`, `/ipa/reports` |
 

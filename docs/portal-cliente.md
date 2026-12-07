@@ -1,0 +1,87 @@
+# Portal do cliente
+
+[← Documentação](README.md)
+
+Página para o **cliente** acompanhar a própria situação de SST: visão geral, ASOs e exames, treinamentos e visitas, programas legais (PGR, PCMSO, LTCAT, LI, LP) e calendário. Só leitura.
+Veio da POC do IpaPlus (visão do cliente, testada com dois clientes reais). **Não tem** as partes internas da diretoria: custos/preços, lista de grupos, explicação das regras e turmas.
+
+- Endereço: **`/portal`** (o cliente entra com e-mail e senha; não usa o login da equipe).
+- Código: `src/portal-cliente/` (tela), `api/portal.js` (cliente), `api/portal-acessos.js` (equipe), `supabase/portal_cliente.sql` (tabelas).
+
+## Quem entra e o que vê
+| Acesso criado em | O cliente vê |
+|---|---|
+| **Grupo** (Empresas → editar grupo → "Acesso ao portal") | todas as empresas do grupo, podendo filtrar por empresa |
+| **Empresa** (editar empresa → "Acesso ao portal") | só aquela empresa |
+
+- Um e-mail = um acesso. O mesmo grupo ou empresa pode ter vários acessos (um por pessoa do cliente).
+- **Quem cria, reseta e desativa:** quem tem a aba Integração/Totalsafety (vínculo aprovado em SST, Diretoria ou Admin, papel Admin ou setor IPA). Mesma regra de `conferirAcesso` (`api/sgg.js`).
+
+## Senha
+- O sistema **gera** a senha ao criar o acesso e ao **resetar**, e mostra **uma vez** para copiar e mandar ao cliente.
+- A senha **não fica guardada de forma legível**: no banco só fica o resumo (`scrypt` com sal). Ninguém consegue ver a senha depois, nem a equipe. Esqueceu: reseta.
+- Resetar ou desativar derruba as sessões abertas daquele acesso.
+- 5 senhas erradas seguidas bloqueiam o acesso por 15 minutos.
+
+## Por que não usa o login do Supabase
+As tabelas do sistema (empresas, grupos, entregáveis, treinamentos, contratos, chat…) liberam tudo para **qualquer usuário logado** no Supabase (`USING (true)` para `authenticated`). Um cliente com login do Supabase leria e alteraria os dados de todos os clientes pelo console do navegador.
+Por isso o cliente **nunca recebe sessão do Supabase**:
+- o login é conferido em `api/portal.js`, que devolve um **cookie de sessão** (`HttpOnly`, `Secure`, `SameSite=Strict`, só para `/api/portal`, 12 h), assinado com `PORTAL_SESSAO_SEGREDO`;
+- todos os dados passam pela função, que usa a service role e **filtra pelo grupo/empresa do acesso**;
+- as tabelas novas têm RLS ligado e nenhum privilégio para `anon`/`authenticated`: só as funções da Vercel leem e gravam.
+
+## De onde vem cada coisa
+| Parte | Fonte |
+|---|---|
+| Grupo, empresas, CNPJs | nosso banco (`groups`, `companies`) |
+| Programas e laudos | nosso banco (`deliverables`: PGR, PGRTR, PCMSO, LTCAT, LI, LP, LTIP) |
+| Palestras, DDS, visitas, treinamentos | nosso banco (`trainings`) |
+| Cadastro no SGG | SGG `GET /empresa/` pelo CNPJ (confere o CNPJ devolvido) |
+| ASOs e exames, exames a fazer | SGG `GET /exames-realizados/`, por empresa e mês |
+| Exames marcados | SGG `GET /agendamento/`, por empresa e mês (deduplica pelo id) |
+| Funcionários ativos | SGG `GET /funcionario/` |
+
+- **Só GET no SGG.** A função monta a consulta (o navegador escolhe só tipo, empresa e mês) e **confere que cada registro é da empresa do acesso** (filtro errado no SGG devolve todas as empresas).
+- O navegador recebe só os campos que a tela usa. Resultado de exame não vai (sigilo médico): só se tem ASO e o link do ASO.
+- Regras dos números (em dia, vencido, exames a fazer…): `src/portal-cliente/regras.ts`, as mesmas da POC.
+
+## Cache e limite do SGG
+O SGG aceita **60 consultas por minuto** (páginas de 100). Um grupo com 3 empresas precisa de umas 60 consultas para abrir tudo.
+- Cada consulta ao SGG fica guardada em `portal_cache`: **6 h** para o mês atual e o anterior, **7 dias** para meses mais antigos.
+- O primeiro acesso do dia demora (barra "Buscando ASOs e exames: x de y"); os seguintes abrem rápido.
+- A tela faz as consultas uma por vez, com 1 s de intervalo só quando a resposta não veio do cache. Se o SGG responder "limite excedido", espera e tenta de novo.
+
+## Configuração
+1. Rodar `supabase/portal_cliente.sql` no SQL Editor do Supabase (só cria tabelas novas; pode rodar de novo).
+2. Vercel: variável **`PORTAL_SESSAO_SEGREDO`** (texto aleatório longo, ex.: `openssl rand -base64 48`), em Production e Preview. Já usa `SGG_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY`.
+
+Sem o SQL ou sem a variável, só o portal mostra erro; o resto do sistema não muda.
+
+## API
+`api/portal.js` (cliente; sessão pelo cookie):
+| Chamada | O que faz |
+|---|---|
+| `POST ?acao=entrar` `{email, senha}` | confere e grava o cookie |
+| `POST ?acao=sair` | apaga o cookie |
+| `GET ?acao=dados` | grupo, empresas, programas e eventos do acesso |
+| `GET ?acao=sgg&tipo=empresa\|exames\|proximos\|agenda\|funcionarios&empresa=<id>&mes=AAAA-MM` | consulta ao SGG (com cache) de uma empresa do acesso |
+
+`api/portal-acessos.js` (equipe; `Authorization: Bearer <token do Supabase>`):
+| Chamada | O que faz |
+|---|---|
+| `GET ?grupo=<id>` ou `?empresa=<id>` | lista os acessos (sem senha) |
+| `POST {acao:'criar', grupo\|empresa, email}` | cria e devolve a senha gerada (uma vez) |
+| `POST {acao:'resetar', id}` | gera senha nova e devolve (uma vez) |
+| `POST {acao:'ativo', id, ativo}` | ativa ou desativa |
+
+## Testes
+`npm test` (Vitest, `tests/portal/`, 34 testes): senha e sessão, bloqueio por tentativas, filtro por grupo/empresa, registros de outra empresa descartados, campos sigilosos fora da resposta, cache, regras de acesso da equipe. Supabase e SGG simulados, dados fictícios.
+
+Conferido no banco local + SGG real (só GET), com acesso de teste de um grupo cliente (2026-12-07):
+- entrar com senha errada → "E-mail ou senha incorretos"; certa → portal do grupo, 4 empresas;
+- primeiro acesso ~90 s (68 consultas ao SGG); recarregando, menos de 6 s (cache);
+- números iguais ao portal em arquivo do mesmo cliente (funcionários ativos, exames clínicos, ASOs e vencidos; empresas sem cadastro no SGG pelo CNPJ aparecem sem exames);
+- empresa de outro grupo pela API → 404; cookie invisível para o JavaScript da página; "Sair" volta para "Entrar" sem dados na tela;
+- `anon` no REST do Supabase → 401 (`42501`) em `portal_acessos` e `portal_cache`.
+
+A tela da equipe ("Acesso ao portal" nos modais) foi testada pela API; falta olhar a tela logado na equipe.
