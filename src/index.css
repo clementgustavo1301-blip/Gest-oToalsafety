@@ -1260,6 +1260,16 @@ table tbody tr:last-child td {
   background: var(--danger-light);
 }
 
+.sidebar__version {
+  padding: 0.1rem 0.35rem 0;
+  color: var(--text-secondary);
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  opacity: 0.75;
+}
+
+.sidebar--collapsed .sidebar__version { padding: 0; text-align: center; font-size: 0.55rem; }
 .sidebar--collapsed .sidebar__footer { padding: 0.25rem 0.15rem; }
 .sidebar--collapsed .sidebar__utility { justify-content: center; }
 .sidebar--collapsed .sidebar__utility span { display: none; }

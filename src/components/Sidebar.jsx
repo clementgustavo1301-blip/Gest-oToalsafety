@@ -239,6 +239,13 @@ const Sidebar = ({ isOpen, onClose }) => {
           <LogOut size={14} />
           <span>Sair do sistema</span>
         </button>
+        {/* versão do sistema (SemVer, ver CHANGELOG.md) e commit do build */}
+        <div
+          className="sidebar__version"
+          title={import.meta.env.VITE_APP_COMMIT ? `Versão do sistema · commit ${import.meta.env.VITE_APP_COMMIT}` : 'Versão do sistema'}
+        >
+          v{import.meta.env.VITE_APP_VERSION}
+        </div>
       </div>
     </aside>
   );
