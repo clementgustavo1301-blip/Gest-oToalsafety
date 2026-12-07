@@ -41,7 +41,8 @@ Por isso o cliente **nunca recebe sessão do Supabase**:
 | Exames marcados | SGG `GET /agendamento/`, por empresa e mês (deduplica pelo id) |
 | Funcionários ativos | SGG `GET /funcionario/` |
 
-- **Só GET no SGG.** A função monta a consulta (o navegador escolhe só tipo, empresa e mês) e **confere que cada registro é da empresa do acesso** (filtro errado no SGG devolve todas as empresas).
+- **Só GET no SGG.** A função monta a consulta (o navegador escolhe só tipo, empresa e mês) e **confere que cada registro é da empresa do acesso** (filtro errado no SGG devolve todas as empresas). Cadastro ou registro do SGG sem `id_empresa` é descartado.
+- **CNPJ repetido em outro cliente:** o SGG é achado pelo CNPJ. Se o CNPJ da empresa também estiver numa empresa de outro grupo (cadastro repetido ou digitado errado), o portal **não consulta** o SGG para ela e mostra "O CNPJ desta empresa também está no cadastro de outro cliente" (erro `P409`). Corrigir o cadastro resolve em até 1 minuto.
 - O navegador recebe só os campos que a tela usa. Resultado de exame não vai (sigilo médico): só se tem ASO e o link do ASO.
 - Regras dos números (em dia, vencido, exames a fazer…): `src/portal-cliente/regras.ts`, as mesmas da POC.
 
@@ -75,7 +76,9 @@ Sem o SQL ou sem a variável, só o portal mostra erro; o resto do sistema não 
 | `POST {acao:'ativo', id, ativo}` | ativa ou desativa |
 
 ## Testes
-`npm test` (Vitest, `tests/portal/`, 34 testes): senha e sessão, bloqueio por tentativas, filtro por grupo/empresa, registros de outra empresa descartados, campos sigilosos fora da resposta, cache, regras de acesso da equipe. Supabase e SGG simulados, dados fictícios.
+`npm test` (Vitest, `tests/portal/`, 45 testes): senha e sessão, bloqueio por tentativas, filtro por grupo/empresa, registros de outra empresa descartados, campos sigilosos fora da resposta, cache, regras de acesso da equipe. Supabase e SGG simulados, dados fictícios.
+
+**Isolamento entre clientes** (bloco `isolamento entre clientes`, crítico): dois clientes logados ao mesmo tempo só veem o seu; acesso de empresa não vê a empresa irmã; empresa de outro cliente → 404 em todos os tipos de consulta e formas de escrever o id, sem chamar o SGG; o cache de um cliente nunca aparece para outro; `?previa=` sem login da equipe é ignorada e com token falso é recusada; cookie forjado, trocado ou de acesso apagado → 401; empresa que muda de grupo sai na hora; CNPJ repetido em outro cliente bloqueia a consulta; respostas com `Cache-Control: no-store`. Os filtros do servidor foram removidos de propósito para conferir que os testes falham sem eles.
 
 Conferido no banco local + SGG real (só GET), com acesso de teste de um grupo cliente (2026-12-07):
 - entrar com senha errada → "E-mail ou senha incorretos"; certa → portal do grupo, 4 empresas;
@@ -83,5 +86,14 @@ Conferido no banco local + SGG real (só GET), com acesso de teste de um grupo c
 - números iguais ao portal em arquivo do mesmo cliente (funcionários ativos, exames clínicos, ASOs e vencidos; empresas sem cadastro no SGG pelo CNPJ aparecem sem exames);
 - empresa de outro grupo pela API → 404; cookie invisível para o JavaScript da página; "Sair" volta para "Entrar" sem dados na tela;
 - `anon` no REST do Supabase → 401 (`42501`) em `portal_acessos` e `portal_cache`.
+
+Isolamento conferido ao vivo (2026-12-07, banco local + SGG real, só GET), com dois acessos temporários (dois grupos clientes diferentes, apagados no fim): cada um recebe exatamente as empresas do seu grupo e nenhum id, nome ou CNPJ do outro; programas e eventos só das próprias empresas; 35 consultas ao SGG cruzadas (um pedindo as empresas do outro, todos os tipos) → todas 404; prévia sem login da equipe ignorada e com token falso → 401; cookie trocado ou sem assinatura → 401; funcionários do SGG todos do cadastro da própria empresa; resetar derruba a sessão. Banco local: nenhum CNPJ repetido entre grupos (131 empresas).
+Antes de publicar, rodar a mesma conferência de CNPJ no banco de produção:
+```sql
+with c as (select id, name, group_id, regexp_replace(coalesce(cnpj,''),'\D','','g') d from companies)
+select a.d as cnpj, a.name, a.group_id, b.name, b.group_id from c a join c b on a.d = b.d and a.id < b.id
+where length(a.d) = 14 and a.group_id is distinct from b.group_id;
+```
+Resultado vazio = nenhum risco. Linha devolvida = corrigir o cadastro (até lá o portal bloqueia o SGG dessas empresas).
 
 A tela da equipe ("Acesso ao portal" nos modais) foi testada pela API; falta olhar a tela logado na equipe.

@@ -346,3 +346,189 @@ describe('acessos pela equipe', () => {
     expect((await equipe('POST', { corpo: { acao: 'ativo', id: criado.acesso.id } })).status).toBe(400)
   })
 })
+
+// ---------------------------------------------------------------- isolamento entre clientes (crítico)
+/** SGG falso por empresa: cada CNPJ tem um cadastro; toda lista ainda mistura um registro do cadastro 999 (outro cliente). */
+function sggPorEmpresa({ semIdEmpresa = false } = {}) {
+  const cadastros = { '11.111.111/0001-11': '643', '22.222.222/0001-22': '644', '33.333.333/0001-33': '999' }
+  return vi.fn(async (u) => {
+    const url = new URL(u)
+    const recurso = url.pathname.split('/').filter(Boolean).pop()
+    if (recurso === 'empresa') {
+      const cnpj = url.searchParams.get('cnpj_cpf')
+      const id = cadastros[cnpj]
+      return respostaSgg({ resultado: id ? [{ id_empresa: semIdEmpresa ? '' : id, nome: `CAD ${id}`, CNPJ: cnpj }] : [], temProximaPagina: false })
+    }
+    const pedida = url.searchParams.get('empresa') ?? url.searchParams.get('id_empresa')
+    const reg = (id, n) => ({
+      id_exames_lancados: `${id}-${n}`, id_agendamento: `${id}-${n}`, id_funcionario: `${id}-${n}`, id_empresa: id,
+      nome_funcionario: `PESSOA DO ${id}`, nome: `PESSOA DO ${id}`, data_exames_lancados: '2026-11-05', data_agendamento: '2026-11-05', codigo_exame: '0', situacao: 'Ativo',
+    })
+    return respostaSgg({
+      resultado: [reg(pedida, 1), reg('999', 2), { ...reg(pedida, 3), id_empresa: undefined }],
+      temProximaPagina: false,
+    })
+  })
+}
+
+describe('isolamento entre clientes', () => {
+  const sgg = (cookie, q, extra = {}) => portal.GET(pedido(`/api/portal?acao=sgg&${q}`, { cookie, ...extra }))
+  const mes = new Date().toISOString().slice(0, 7)
+  const TIPOS_SGG = ['empresa', 'exames', 'proximos', 'agenda', 'funcionarios']
+  const consulta = (tipo, empresa) => `tipo=${tipo}&empresa=${empresa}${tipo === 'empresa' || tipo === 'funcionarios' ? '' : `&mes=${mes}`}`
+
+  it('dois clientes logados ao mesmo tempo: cada um só vê o seu', async () => {
+    const c1 = await logar({ grupo: G1 }, 'um@teste.com')
+    const c2 = await logar({ grupo: G2 }, 'dois@teste.com')
+    const b1 = await (await dados(c1)).json()
+    const b2 = await (await dados(c2)).json()
+    expect(b1.empresas.map((e) => e.id).sort()).toEqual([E1, E2].sort())
+    expect(b2.empresas.map((e) => e.id)).toEqual([E3])
+    const t1 = JSON.stringify(b1)
+    const t2 = JSON.stringify(b2)
+    for (const x of [E3, G2, 'OUTRO CLIENTE', '33333333000133', '"d3"', '"t2"', 'NR-35']) expect(t1).not.toContain(x)
+    for (const x of [E1, E2, G1, 'GRUPO TESTE', 'EMPRESA TESTE', '11111111000111', '22222222000122', '"d1"', '"t1"']) expect(t2).not.toContain(x)
+  })
+
+  it('acesso de uma empresa não vê a empresa irmã do mesmo grupo', async () => {
+    const buscar = sggPorEmpresa()
+    vi.stubGlobal('fetch', buscar)
+    const c = await logar({ empresa: E2 }, 'empresa@teste.com')
+    const b = await (await dados(c)).json()
+    expect(b.cliente).toMatchObject({ tipo: 'empresa', id: E2 })
+    expect(b.grupos).toEqual([])
+    const t = JSON.stringify(b)
+    for (const x of [E1, 'EMPRESA TESTE UM', 'GRUPO TESTE', '"d1"']) expect(t).not.toContain(x)
+    for (const tipo of TIPOS_SGG) expect((await sgg(c, consulta(tipo, E1))).status).toBe(404)
+    expect(buscar).not.toHaveBeenCalled()
+  })
+
+  it('consultas ao SGG com empresa de outro cliente → 404 em todos os tipos e formas, sem chamar o SGG', async () => {
+    const buscar = sggPorEmpresa()
+    vi.stubGlobal('fetch', buscar)
+    const c = await logar({ grupo: G1 }, 'um@teste.com')
+    for (const tipo of TIPOS_SGG) {
+      for (const emp of [E3, E3.toUpperCase(), `${E1},${E3}`, `${E3}%00`, '', 'undefined', '*']) {
+        const r = await sgg(c, consulta(tipo, emp))
+        expect([400, 404]).toContain(r.status)
+        expect(JSON.stringify(await r.json())).not.toMatch(/999|OUTRO/)
+      }
+      // parâmetro repetido: vale o primeiro (E3) → 404
+      expect((await sgg(c, `${consulta(tipo, E3)}&empresa=${E1}`)).status).toBe(404)
+    }
+    expect(buscar).not.toHaveBeenCalled()
+  })
+
+  it('cache não mistura clientes: o que um cliente buscou não aparece para o outro', async () => {
+    vi.stubGlobal('fetch', sggPorEmpresa())
+    const c1 = await logar({ grupo: G1 }, 'um@teste.com')
+    const c2 = await logar({ grupo: G2 }, 'dois@teste.com')
+    for (const tipo of TIPOS_SGG) {
+      const b2 = await (await sgg(c2, consulta(tipo, E3))).json()
+      expect(b2.itens.length).toBeGreaterThan(0)
+      expect(b2.itens.every((x) => x.idSgg === '999')).toBe(true)
+      const b1 = await (await sgg(c1, consulta(tipo, E1))).json()
+      expect(b1.itens.length).toBeGreaterThan(0)
+      expect(b1.itens.every((x) => x.idSgg === '643')).toBe(true)
+      expect(JSON.stringify(b1)).not.toMatch(/999|PESSOA DO 999|CAD 999/)
+    }
+    // de novo, agora tudo do cache: continua separado
+    for (const tipo of TIPOS_SGG) {
+      const b1 = await (await sgg(c1, consulta(tipo, E1))).json()
+      expect(b1.cache).toBe(true)
+      expect(JSON.stringify(b1)).not.toMatch(/999/)
+    }
+    // nada de outro cadastro foi guardado no cache de um cadastro
+    for (const l of acesso.sb.tabelas.portal_cache) {
+      const id = l.chave.split('|')[1]
+      if (l.chave.startsWith('empresa|')) continue
+      expect(l.dados.every((x) => x.idSgg === id)).toBe(true)
+    }
+  })
+
+  it('registro do SGG sem empresa é descartado; cadastro sem id não gera consulta sem filtro', async () => {
+    vi.stubGlobal('fetch', sggPorEmpresa())
+    const c = await logar({ grupo: G1 }, 'um@teste.com')
+    const b = await (await sgg(c, consulta('exames', E1))).json()
+    expect(b.itens.map((x) => x.id)).toEqual(['643-1'])
+
+    acesso.sb.tabelas.portal_cache.length = 0
+    const buscar = sggPorEmpresa({ semIdEmpresa: true })
+    vi.stubGlobal('fetch', buscar)
+    const b2 = await (await sgg(c, consulta('exames', E1))).json()
+    expect(b2.itens).toEqual([])
+    const recursos = buscar.mock.calls.map(([u]) => new URL(u).pathname)
+    expect(recursos.every((p) => p.endsWith('/empresa/'))).toBe(true)
+  })
+
+  it('prévia sem login da equipe é ignorada: o cookie do cliente continua vendo só o seu', async () => {
+    const c = await logar({ grupo: G1 }, 'um@teste.com')
+    for (const previa of [`grupo:${G2}`, `empresa:${E3}`]) {
+      const b = await (await dados(c, `&previa=${previa}`)).json()
+      expect(b.previa).toBe(false)
+      expect(b.empresas.map((e) => e.id).sort()).toEqual([E1, E2].sort())
+      expect((await sgg(c, `${consulta('exames', E3)}&previa=${previa}`)).status).toBe(404)
+    }
+  })
+
+  it('prévia com token de equipe inválido → recusada, sem dados de ninguém', async () => {
+    acesso.resultado = [401, 'L401', 'Token inválido']
+    const c = await logar({ grupo: G1 }, 'um@teste.com')
+    const r = await portal.GET(pedido(`/api/portal?acao=dados&previa=grupo:${G2}`, { cookie: c, bearer: 'falso' }))
+    expect(r.status).toBe(401)
+    const t = JSON.stringify(await r.json())
+    for (const x of [E1, E2, E3, 'GRUPO', 'EMPRESA']) expect(t).not.toContain(x)
+  })
+
+  it('cookie forjado, trocado ou de acesso apagado não serve', async () => {
+    const c1 = await logar({ grupo: G1 }, 'um@teste.com')
+    await logar({ grupo: G2 }, 'dois@teste.com')
+    const id2 = acesso.sb.tabelas.portal_acessos.find((a) => a.email === 'dois@teste.com').id
+    const [, ass1] = c1.split('.')
+    const corpo2 = Buffer.from(JSON.stringify({ a: id2, v: 1, e: 9e9 })).toString('base64url')
+    // corpo de outro acesso com a assinatura do meu
+    expect((await dados(`${corpo2}.${ass1}`)).status).toBe(401)
+    // assinado com outro segredo
+    expect((await dados(P.criarSessao({ id: id2, sessao_versao: 1 }, 'segredo-errado-com-mais-de-32-caracteres!!'))).status).toBe(401)
+    // sem assinatura
+    expect((await dados(corpo2)).status).toBe(401)
+    // acesso que não existe mais
+    acesso.sb.tabelas.portal_acessos = acesso.sb.tabelas.portal_acessos.filter((a) => a.email !== 'um@teste.com')
+    expect((await dados(c1)).status).toBe(401)
+  })
+
+  it('empresa que muda de grupo sai na hora do acesso do grupo antigo', async () => {
+    const c = await logar({ grupo: G1 }, 'um@teste.com')
+    acesso.sb.tabelas.companies.find((e) => e.id === E2).group_id = G2
+    const b = await (await dados(c)).json()
+    expect(b.empresas.map((e) => e.id)).toEqual([E1])
+    expect(JSON.stringify(b)).not.toContain('"t1"')
+    expect((await sgg(c, consulta('exames', E2))).status).toBe(404)
+  })
+
+  it('CNPJ repetido em empresa de outro cliente: não consulta o SGG para nenhum dos dois', async () => {
+    const buscar = sggPorEmpresa()
+    vi.stubGlobal('fetch', buscar)
+    // cadastro errado: empresa do G2 com o CNPJ da E1 (com outra formatação)
+    acesso.sb.tabelas.companies.push({ id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', name: 'DIGITADA ERRADO', cnpj: '11111111000111', group_id: G2 })
+    const c1 = await logar({ grupo: G1 }, 'um@teste.com')
+    const c2 = await logar({ grupo: G2 }, 'dois@teste.com')
+    for (const tipo of TIPOS_SGG) {
+      const r1 = await sgg(c1, consulta(tipo, E1))
+      expect(r1.status).toBe(409)
+      expect((await r1.json()).codigo).toBe('P409')
+      expect((await sgg(c2, consulta(tipo, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'))).status).toBe(409)
+    }
+    expect(buscar).not.toHaveBeenCalled()
+    // as outras empresas seguem normais
+    expect((await sgg(c1, consulta('exames', E2))).status).toBe(200)
+  })
+
+  it('nenhuma resposta fica guardada em cache do navegador ou da Vercel', async () => {
+    vi.stubGlobal('fetch', sggPorEmpresa())
+    const c = await logar({ grupo: G1 }, 'um@teste.com')
+    for (const r of [await dados(c), await sgg(c, consulta('exames', E1)), await sgg(c, consulta('exames', E3)), await dados('')]) {
+      expect(r.headers.get('cache-control')).toBe('no-store')
+    }
+  })
+})

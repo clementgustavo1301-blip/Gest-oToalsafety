@@ -310,9 +310,24 @@ export async function cadastrosSgg(sb, empresa, env, buscar) {
   if (empresa.cnpj.length !== 14) return { dados: [], doCache: true };
   return comCache(sb, `empresa|${empresa.cnpj}`, validadeCache('empresa'), async () =>
     (await sggListar('empresa', { cnpj_cpf: formatarCnpj(empresa.cnpj) }, env, buscar))
-      .filter((x) => soDigitos(x.CNPJ) === empresa.cnpj)
+      // sem id_empresa a consulta iria sem filtro de empresa (o SGG devolve todas): descarta
+      .filter((x) => soDigitos(x.CNPJ) === empresa.cnpj && txt(x.id_empresa))
       .map((x) => ({ idSgg: txt(x.id_empresa), nome: txt(x.nome) })),
   );
+}
+
+/**
+ * O SGG é achado pelo CNPJ. Se o mesmo CNPJ estiver numa empresa de outro grupo (cadastro repetido ou digitado
+ * errado), os exames de um cliente apareceriam para o outro: nesse caso o portal não consulta. Lista guardada 1 min.
+ */
+let cnpjsGuardados = null;
+export async function cnpjEmOutroCliente(sb, empresa, agora = Date.now()) {
+  if (!cnpjsGuardados || cnpjsGuardados.sb !== sb || agora - cnpjsGuardados.em > 60_000) {
+    const emps = await todas(() => sb.from('companies').select('id, cnpj, group_id').order('id'));
+    cnpjsGuardados = { sb, em: agora, emps: emps.map((e) => ({ id: e.id, dono: e.group_id ?? e.id, cnpj: soDigitos(e.cnpj) })) };
+  }
+  const dono = empresa.grupo ?? empresa.id;
+  return cnpjsGuardados.emps.some((e) => e.id !== empresa.id && e.cnpj === empresa.cnpj && e.dono !== dono);
 }
 
 /**
@@ -320,12 +335,16 @@ export async function cadastrosSgg(sb, empresa, env, buscar) {
  * descarta qualquer registro de outro cadastro. { itens, doCache }.
  */
 export async function consultarSgg(sb, empresa, tipo, mes, env = process.env, buscar = fetch) {
+  if (empresa.cnpj.length === 14 && (await cnpjEmOutroCliente(sb, empresa))) {
+    throw new ErroSgg(409, 'P409', 'O CNPJ desta empresa também está no cadastro de outro cliente. Fale com a Ecosafety.');
+  }
   const cad = await cadastrosSgg(sb, empresa, env, buscar);
   if (tipo === 'empresa') return { itens: cad.dados.map((c) => ({ ...c, empresa: empresa.id })), doCache: cad.doCache };
   const t = TIPOS[tipo];
   let doCache = cad.doCache;
   const itens = [];
   for (const { idSgg } of cad.dados) {
+    if (!idSgg) continue;
     const r = await comCache(sb, `${tipo}|${idSgg}|${t.semMes ? '' : mes}`, validadeCache(tipo, t.semMes ? '' : mes), async () =>
       (await sggListar(t.recurso, t.params(idSgg, t.semMes ? {} : limitesMes(mes)), env, buscar)).map(t.mapear).filter((x) => x.idSgg === idSgg),
     );
