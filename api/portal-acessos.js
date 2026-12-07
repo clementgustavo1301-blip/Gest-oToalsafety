@@ -1,6 +1,7 @@
 // Acessos do Portal do cliente, pela equipe (docs/portal-cliente.md): na edição do grupo e da empresa.
 //
-//   GET  /api/portal-acessos?grupo=<id>   ou   ?empresa=<id>     → lista (sem senha)
+//   GET  /api/portal-acessos?grupo=<id>   → { grupo, empresas, acessos }  (acessos do grupo e das empresas dele; sem senha)
+//   GET  /api/portal-acessos?empresa=<id> → { empresa, grupo, acessosDoGrupo, acessos }
 //   POST /api/portal-acessos  { acao: 'criar', grupo | empresa, email }   → { acesso, senha }  (senha só desta vez)
 //   POST /api/portal-acessos  { acao: 'resetar', id }                       → { senha }          (senha só desta vez)
 //   POST /api/portal-acessos  { acao: 'ativo', id, ativo }
@@ -38,9 +39,54 @@ export async function GET(request) {
   const url = new URL(request.url);
   const alvo = alvoDe({ grupo: url.searchParams.get('grupo'), empresa: url.searchParams.get('empresa') });
   if (!alvo) return resposta(400, { ok: false, erro: 'Informe o grupo ou a empresa' });
-  const { data, error } = await e.sb.from('portal_acessos').select(CAMPOS).eq(alvo.coluna, alvo.id).order('criado_em');
-  if (error) return resposta(500, { ok: false, erro: 'Falha ao listar os acessos (rodou supabase/portal_cliente.sql?)' });
-  return resposta(200, { ok: true, acessos: data });
+  try {
+    return resposta(200, { ok: true, ...(await listar(e.sb, alvo)) });
+  } catch (err) {
+    console.error('portal-acessos listar:', err?.message);
+    return resposta(500, { ok: false, erro: 'Falha ao listar os acessos (rodou supabase/portal_cliente.sql?)' });
+  }
+}
+
+const porCriacao = (a, b) => String(a.criado_em).localeCompare(String(b.criado_em));
+
+/**
+ * Grupo: acessos do grupo e das empresas dele, com o nome do grupo e as empresas (o que cada acesso vê).
+ * Empresa: acessos dela, o grupo e quantos acessos do grupo também a veem.
+ */
+async function listar(sb, alvo) {
+  const ler = async (q) => {
+    const { data, error } = await q;
+    if (error) throw error;
+    return data ?? [];
+  };
+  if (alvo.tabela === 'groups') {
+    const [grupos, empresas, doGrupo] = await Promise.all([
+      ler(sb.from('groups').select('id, name').eq('id', alvo.id)),
+      ler(sb.from('companies').select('id, name').eq('group_id', alvo.id).order('name')),
+      ler(sb.from('portal_acessos').select(CAMPOS).eq('group_id', alvo.id).order('criado_em')),
+    ]);
+    const dasEmpresas = empresas.length
+      ? await ler(sb.from('portal_acessos').select(CAMPOS).in('company_id', empresas.map((x) => x.id)).order('criado_em'))
+      : [];
+    return {
+      grupo: grupos[0] ? { id: grupos[0].id, nome: grupos[0].name } : null,
+      empresas: empresas.map((x) => ({ id: x.id, nome: x.name })),
+      acessos: [...doGrupo, ...dasEmpresas].sort(porCriacao),
+    };
+  }
+  const [empresa] = await ler(sb.from('companies').select('id, name, group_id').eq('id', alvo.id));
+  const acessos = await ler(sb.from('portal_acessos').select(CAMPOS).eq('company_id', alvo.id).order('criado_em'));
+  if (!empresa?.group_id) return { empresa: empresa ? { id: empresa.id, nome: empresa.name } : null, grupo: null, acessosDoGrupo: 0, acessos };
+  const [grupos, doGrupo] = await Promise.all([
+    ler(sb.from('groups').select('id, name').eq('id', empresa.group_id)),
+    ler(sb.from('portal_acessos').select('id, ativo').eq('group_id', empresa.group_id)),
+  ]);
+  return {
+    empresa: { id: empresa.id, nome: empresa.name },
+    grupo: grupos[0] ? { id: grupos[0].id, nome: grupos[0].name } : null,
+    acessosDoGrupo: doGrupo.filter((x) => x.ativo).length,
+    acessos,
+  };
 }
 
 export async function POST(request) {

@@ -532,3 +532,35 @@ describe('isolamento entre clientes', () => {
     }
   })
 })
+
+describe('acessos pela equipe: grupo e empresas na mesma tela', () => {
+  it('no grupo: nome do grupo, empresas dele e acessos do grupo e de cada empresa (nada de outro grupo)', async () => {
+    await equipe('POST', { corpo: { acao: 'criar', grupo: G1, email: 'grupo@teste.com' } })
+    await equipe('POST', { corpo: { acao: 'criar', empresa: E1, email: 'emp1@teste.com' } })
+    await equipe('POST', { corpo: { acao: 'criar', empresa: E3, email: 'outro@teste.com' } })
+    await equipe('POST', { corpo: { acao: 'criar', grupo: G2, email: 'outrogrupo@teste.com' } })
+    const b = await (await equipe('GET', { query: `?grupo=${G1}` })).json()
+    expect(b.grupo).toEqual({ id: G1, nome: '01 - GRUPO TESTE' })
+    expect(b.empresas.map((e) => e.id).sort()).toEqual([E1, E2].sort())
+    expect(b.acessos.map((a) => a.email).sort()).toEqual(['emp1@teste.com', 'grupo@teste.com'])
+    expect(b.acessos.find((a) => a.email === 'emp1@teste.com')).toMatchObject({ company_id: E1 })
+    expect(JSON.stringify(b)).not.toMatch(/outro@|outrogrupo@|OUTRO CLIENTE|senha_hash|scrypt/)
+  })
+  it('na empresa: os acessos dela, o grupo e quantos acessos ativos do grupo também a veem', async () => {
+    await equipe('POST', { corpo: { acao: 'criar', grupo: G1, email: 'grupo@teste.com' } })
+    const g2 = await (await equipe('POST', { corpo: { acao: 'criar', grupo: G1, email: 'grupo2@teste.com' } })).json()
+    await equipe('POST', { corpo: { acao: 'ativo', id: g2.acesso.id, ativo: false } })
+    await equipe('POST', { corpo: { acao: 'criar', empresa: E2, email: 'emp2@teste.com' } })
+    const b = await (await equipe('GET', { query: `?empresa=${E2}` })).json()
+    expect(b.empresa).toEqual({ id: E2, nome: 'EMPRESA TESTE DOIS' })
+    expect(b.grupo).toEqual({ id: G1, nome: '01 - GRUPO TESTE' })
+    expect(b.acessosDoGrupo).toBe(1)
+    expect(b.acessos.map((a) => a.email)).toEqual(['emp2@teste.com'])
+  })
+  it('acesso criado para uma empresa pela tela do grupo vê só ela', async () => {
+    const criado = await (await equipe('POST', { corpo: { acao: 'criar', empresa: E1, email: 'emp1@teste.com' } })).json()
+    const c = cookieDaResposta(await entrar('emp1@teste.com', criado.senha))
+    const b = await (await dados(c)).json()
+    expect(b.empresas.map((e) => e.id)).toEqual([E1])
+  })
+})

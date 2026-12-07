@@ -15,6 +15,8 @@ Veio da POC do IpaPlus (visão do cliente, testada com dois clientes reais). **N
 | **Empresa** (editar empresa → "Acesso ao portal") | só aquela empresa |
 
 - Um e-mail = um acesso. O mesmo grupo ou empresa pode ter vários acessos (um por pessoa do cliente).
+- **Na edição do grupo** aparecem o grupo, as empresas dele e **todos** os acessos: os do grupo ("Vê: grupo todo") e os de cada empresa ("Vê: só …"). Ao criar, escolhe-se no campo "Vê" se é para o grupo todo ou para uma empresa só.
+- **Na edição da empresa** aparecem os acessos dela, o grupo e quantos acessos do grupo também veem a empresa (esses ficam na edição do grupo).
 - **Quem cria, reseta e desativa:** quem tem a aba Integração/Totalsafety (vínculo aprovado em SST, Diretoria ou Admin, papel Admin ou setor IPA). Mesma regra de `conferirAcesso` (`api/sgg.js`).
 
 ## Senha
@@ -70,13 +72,14 @@ Sem o SQL ou sem a variável, só o portal mostra erro; o resto do sistema não 
 `api/portal-acessos.js` (equipe; `Authorization: Bearer <token do Supabase>`):
 | Chamada | O que faz |
 |---|---|
-| `GET ?grupo=<id>` ou `?empresa=<id>` | lista os acessos (sem senha) |
+| `GET ?grupo=<id>` | grupo, empresas dele e acessos do grupo e das empresas (sem senha) |
+| `GET ?empresa=<id>` | empresa, grupo, quantos acessos do grupo a veem e os acessos dela (sem senha) |
 | `POST {acao:'criar', grupo\|empresa, email}` | cria e devolve a senha gerada (uma vez) |
 | `POST {acao:'resetar', id}` | gera senha nova e devolve (uma vez) |
 | `POST {acao:'ativo', id, ativo}` | ativa ou desativa |
 
 ## Testes
-`npm test` (Vitest, `tests/portal/`, 45 testes): senha e sessão, bloqueio por tentativas, filtro por grupo/empresa, registros de outra empresa descartados, campos sigilosos fora da resposta, cache, regras de acesso da equipe. Supabase e SGG simulados, dados fictícios.
+`npm test` (Vitest, `tests/portal/`, 48 testes): senha e sessão, bloqueio por tentativas, filtro por grupo/empresa, registros de outra empresa descartados, campos sigilosos fora da resposta, cache, regras de acesso da equipe. Supabase e SGG simulados, dados fictícios.
 
 **Isolamento entre clientes** (bloco `isolamento entre clientes`, crítico): dois clientes logados ao mesmo tempo só veem o seu; acesso de empresa não vê a empresa irmã; empresa de outro cliente → 404 em todos os tipos de consulta e formas de escrever o id, sem chamar o SGG; o cache de um cliente nunca aparece para outro; `?previa=` sem login da equipe é ignorada e com token falso é recusada; cookie forjado, trocado ou de acesso apagado → 401; empresa que muda de grupo sai na hora; CNPJ repetido em outro cliente bloqueia a consulta; respostas com `Cache-Control: no-store`. Os filtros do servidor foram removidos de propósito para conferir que os testes falham sem eles.
 
