@@ -29,7 +29,7 @@ async function chamar(metodo, { query, corpo } = {}) {
 const dataHora = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
 const pequeno = { fontSize: '0.75rem', color: 'var(--text-secondary)' };
-const etiqueta = { display: 'inline-block', padding: '0.1rem 0.5rem', borderRadius: '999px', border: '1px solid var(--border)', fontSize: '0.75rem', lineHeight: 1.5 };
+const icone = { padding: '0.3rem', width: 30, height: 30, display: 'inline-grid', placeItems: 'center', flex: 'none' };
 
 const situacao = (a) => {
   if (!a.ativo) return { texto: 'Desativado', cor: 'var(--text-secondary)' };
@@ -106,8 +106,6 @@ const AcessoPortal = ({ grupoId = null, empresaId = null }) => {
 
   const empresas = info.empresas || [];
   const nomeEmpresa = (id) => empresas.find((x) => x.id === id)?.nome || 'empresa';
-  /** o que o acesso vê (só faz sentido no grupo, onde há acessos dos dois tipos) */
-  const alcance = (a) => (a.group_id ? `Grupo todo · ${empresas.length} ${empresas.length === 1 ? 'empresa' : 'empresas'}` : `Só ${nomeEmpresa(a.company_id)}`);
 
   const linkPortal = `${window.location.origin}/portal`;
   const copiar = async () => {
@@ -121,55 +119,27 @@ const AcessoPortal = ({ grupoId = null, empresaId = null }) => {
   };
 
   return (
-    <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.875rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <div>
-          <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>Acesso ao portal do cliente</div>
-          <div style={pequeno}>
-            {grupoId ? 'Acesso do grupo vê todas as empresas; acesso de uma empresa vê só ela.' : 'Vê só esta empresa.'} A senha aparece só ao criar ou resetar.
-          </div>
-        </div>
-        <a className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }} href={`/portal?previa=${previa}`} target="_blank" rel="noopener noreferrer">
-          <ExternalLink size={13} /> Ver como o cliente
+    <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '0.875rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>Acesso ao portal do cliente</div>
+        <a href={`/portal?previa=${previa}`} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: 'var(--primary)' }}>
+          Ver como o cliente <ExternalLink size={12} />
         </a>
       </div>
-
-      {grupoId && info.grupo && (
-        <div style={{ fontSize: '0.8125rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-          <div><span style={pequeno}>Grupo</span> <b>{info.grupo.nome}</b></div>
-          <div>
-            <div style={{ ...pequeno, marginBottom: '0.25rem' }}>Empresas do grupo ({empresas.length})</div>
-            {empresas.length ? (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
-                {empresas.map((x) => <span key={x.id} style={etiqueta}>{x.nome}</span>)}
-              </div>
-            ) : (
-              <div style={pequeno}>Nenhuma empresa neste grupo ainda.</div>
-            )}
-          </div>
-        </div>
-      )}
-      {!grupoId && info.empresa && (
-        <div style={{ fontSize: '0.8125rem' }}>
-          <span style={pequeno}>Empresa</span> <b>{info.empresa.nome}</b>
-          {info.grupo && (
-            <div style={pequeno}>
-              Grupo {info.grupo.nome}
-              {info.acessosDoGrupo > 0 && ` · ${info.acessosDoGrupo} ${info.acessosDoGrupo === 1 ? 'acesso do grupo também vê' : 'acessos do grupo também veem'} esta empresa (ficam na edição do grupo)`}
-            </div>
-          )}
+      {!grupoId && info.grupo && (
+        <div style={pequeno}>
+          Grupo {info.grupo.nome}
+          {info.acessosDoGrupo > 0 && ` · ${info.acessosDoGrupo} ${info.acessosDoGrupo === 1 ? 'acesso do grupo também vê' : 'acessos do grupo também veem'} esta empresa`}
         </div>
       )}
 
       {nova && (
-        <div role="status" style={{ background: 'var(--primary-light)', border: '1px solid var(--primary)', borderRadius: 'var(--radius-md)', padding: '0.75rem', fontSize: '0.8125rem' }}>
-          <div style={{ fontWeight: 600, marginBottom: '0.35rem' }}>Anote agora: a senha não aparece de novo.</div>
-          <div>Link: <code>{linkPortal}</code></div>
-          <div>E-mail: <code>{nova.email}</code></div>
-          <div>Senha: <code style={{ fontSize: '0.95rem', fontWeight: 700 }}>{nova.senha}</code></div>
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-            <button type="button" className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }} onClick={copiar}>
-              <Copy size={13} /> {copiado ? 'Copiado' : 'Copiar para enviar'}
+        <div role="status" style={{ background: 'var(--primary-light)', border: '1px solid var(--primary)', borderRadius: 'var(--radius-md)', padding: '0.65rem 0.75rem', fontSize: '0.8125rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+          <div style={{ fontWeight: 600 }}>Senha de {nova.email}: <code style={{ fontSize: '0.95rem', fontWeight: 700 }}>{nova.senha}</code></div>
+          <div style={pequeno}>Anote ou copie agora: ela não aparece de novo.</div>
+          <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.3rem' }}>
+            <button type="button" className="btn btn-primary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }} onClick={copiar}>
+              <Copy size={13} /> {copiado ? 'Copiado (link, e-mail e senha)' : 'Copiar link, e-mail e senha'}
             </button>
             <button type="button" className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }} onClick={() => setNova(null)}>
               Fechar
@@ -179,41 +149,42 @@ const AcessoPortal = ({ grupoId = null, empresaId = null }) => {
       )}
 
       {carregando ? (
-        <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>Carregando acessos…</div>
+        <div style={pequeno}>Carregando acessos…</div>
       ) : acessos.length === 0 ? (
-        <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>Nenhum acesso criado.</div>
+        <div style={pequeno}>Nenhum acesso criado.</div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+        <div>
           {acessos.map((a) => {
             const s = situacao(a);
+            const ve = a.group_id ? 'Grupo todo' : nomeEmpresa(a.company_id);
             return (
-              <div key={a.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap', fontSize: '0.8125rem', padding: '0.4rem 0', borderTop: '1px solid var(--border)' }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{a.email}</div>
-                  {grupoId && <div style={{ fontSize: '0.75rem', marginTop: '0.1rem' }}>Vê: {alcance(a)}</div>}
-                  <div style={pequeno}>
-                    <span style={{ color: s.cor, fontWeight: 600 }}>{s.texto}</span> · último acesso {dataHora(a.ultimo_acesso)} · senha de {dataHora(a.senha_gerada_em)}
+              <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.45rem 0', borderTop: '1px solid var(--border)', fontSize: '0.8125rem', opacity: a.ativo ? 1 : 0.6 }}>
+                <span title={s.texto} aria-label={s.texto} style={{ flex: 'none', width: 8, height: 8, borderRadius: '50%', background: s.cor }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={a.email}>{a.email}</div>
+                  <div style={{ ...pequeno, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={`Senha gerada em ${dataHora(a.senha_gerada_em)}`}>
+                    {grupoId && <>{ve} · </>}
+                    {s.texto !== 'Ativo' ? `${s.texto} · ` : ''}
+                    {a.ultimo_acesso ? `entrou ${dataHora(a.ultimo_acesso)}` : 'ainda não entrou'}
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: '0.35rem' }}>
-                  <button type="button" className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }} disabled={ocupado} onClick={() => resetar(a)} title="Gerar senha nova">
-                    <KeyRound size={13} /> Resetar senha
-                  </button>
-                  <button type="button" className="btn btn-secondary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }} disabled={ocupado} onClick={() => mudarAtivo(a)} title={a.ativo ? 'Desativar (o cliente não entra mais)' : 'Ativar de novo'}>
-                    <Power size={13} /> {a.ativo ? 'Desativar' : 'Ativar'}
-                  </button>
-                </div>
+                <button type="button" className="btn btn-secondary" style={icone} disabled={ocupado} onClick={() => resetar(a)} title="Resetar senha" aria-label={`Resetar senha de ${a.email}`}>
+                  <KeyRound size={14} />
+                </button>
+                <button type="button" className="btn btn-secondary" style={icone} disabled={ocupado} onClick={() => mudarAtivo(a)} title={a.ativo ? 'Desativar (o cliente não entra mais)' : 'Ativar de novo'} aria-label={`${a.ativo ? 'Desativar' : 'Ativar'} ${a.email}`}>
+                  <Power size={14} />
+                </button>
               </div>
             );
           })}
         </div>
       )}
 
-      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
         <input
           type="email"
           className="modal-input"
-          style={{ flex: 1, minWidth: '200px' }}
+          style={{ flex: '1 1 180px', minWidth: 0 }}
           placeholder="e-mail do cliente"
           aria-label="E-mail do cliente para o portal"
           value={email}
@@ -221,15 +192,16 @@ const AcessoPortal = ({ grupoId = null, empresaId = null }) => {
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (email.trim()) criar(); } }}
         />
         {grupoId && empresas.length > 0 && (
-          <select className="modal-input" style={{ flex: '0 1 220px', minWidth: '160px' }} aria-label="O que o acesso vê" value={para} onChange={(e) => setPara(e.target.value)}>
-            <option value="grupo">Vê: grupo todo</option>
-            {empresas.map((x) => <option key={x.id} value={x.id}>Vê: só {x.nome}</option>)}
+          <select className="modal-input" style={{ flex: '0 1 170px', minWidth: 0 }} aria-label="O que o acesso vê" title="O que o acesso vê" value={para} onChange={(e) => setPara(e.target.value)}>
+            <option value="grupo">Grupo todo</option>
+            {empresas.map((x) => <option key={x.id} value={x.id}>Só {x.nome}</option>)}
           </select>
         )}
         <button type="button" className="btn btn-primary" style={{ padding: '0.45rem 0.8rem', fontSize: '0.8125rem' }} disabled={ocupado || !email.trim()} onClick={criar}>
-          <UserPlus size={14} /> Criar acesso
+          <UserPlus size={14} /> Criar
         </button>
       </div>
+      <div style={pequeno}>A senha é gerada e aparece só uma vez, ao criar ou resetar.</div>
       {erro && <div role="alert" style={{ fontSize: '0.8125rem', color: 'var(--danger)' }}>{erro}</div>}
     </div>
   );
