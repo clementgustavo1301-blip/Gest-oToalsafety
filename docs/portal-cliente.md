@@ -97,6 +97,8 @@ Conferido no banco local + SGG real (só GET), com acesso de teste de um grupo c
 - `anon` no REST do Supabase → 401 (`42501`) em `portal_acessos` e `portal_cache`.
 
 Isolamento conferido ao vivo (2026-12-07, banco local + SGG real, só GET), com dois acessos temporários (dois grupos clientes diferentes, apagados no fim): cada um recebe exatamente as empresas do seu grupo e nenhum id, nome ou CNPJ do outro; programas e eventos só das próprias empresas; 35 consultas ao SGG cruzadas (um pedindo as empresas do outro, todos os tipos) → todas 404; prévia sem login da equipe ignorada e com token falso → 401; cookie trocado ou sem assinatura → 401; funcionários do SGG todos do cadastro da própria empresa; resetar derruba a sessão. Banco local: nenhum CNPJ repetido entre grupos (131 empresas).
+
+Conferido na cópia da **produção de 2026-12-07** (backup do dia, 54 grupos, 198 empresas): nenhum CNPJ repetido entre grupos nem no mesmo grupo, nenhuma empresa sem grupo, nenhum programa/treinamento apontando para empresa inexistente, todas as colunas que o portal lê existem. 3 empresas sem CNPJ de 14 dígitos (2 CPFs de produtor rural e 1 CAEPF): no portal ficam sem dados do SGG, sem erro. `supabase/portal_cliente.sql` rodado duas vezes seguidas na estrutura de produção, dentro de uma transação desfeita no fim: criou as 3 tabelas com RLS e sem acesso para `anon`, sem conflito com nada existente.
 Antes de publicar, rodar a mesma conferência de CNPJ no banco de produção:
 ```sql
 with c as (select id, name, group_id, regexp_replace(coalesce(cnpj,''),'\D','','g') d from companies)
