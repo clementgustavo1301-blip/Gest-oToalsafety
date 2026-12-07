@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowLeftRight,
@@ -37,9 +37,6 @@ import { useTheme } from '../hooks/useTheme';
 import { supabase } from '../lib/supabase';
 import NotificationBell from './NotificationBell';
 
-// histórico de versões (CHANGELOG.md), carregado só ao clicar na versão
-const Novidades = lazy(() => import('./Novidades'));
-
 const routeIsActive = (pathname, path) => {
   if (path === '/' || path === '/ipa') return pathname === path;
   return pathname.startsWith(path);
@@ -59,7 +56,6 @@ const Sidebar = ({ isOpen, onClose }) => {
   });
   const [expandedMenus, setExpandedMenus] = useState({});
   const [pendingTeamCount, setPendingTeamCount] = useState(0);
-  const [verNovidades, setVerNovidades] = useState(false);
 
   const isAdminDiretoria = (activeLink?.role === 'Admin' && activeLink?.sector === 'Diretoria') || activeLink?.sector === 'IPA';
   const isClinicaOrAdmin = activeLink?.sector === 'Clínica' || isAdminDiretoria;
@@ -243,20 +239,14 @@ const Sidebar = ({ isOpen, onClose }) => {
           <LogOut size={14} />
           <span>Sair do sistema</span>
         </button>
-        {/* versão do sistema (SemVer, ver CHANGELOG.md) e commit do build; clique abre as novidades */}
-        <button
-          type="button"
+        {/* versão do sistema (SemVer, ver docs/versoes.md) e commit do build; clique abre a tela de novidades */}
+        <Link
+          to="/novidades"
           className="sidebar__version"
-          onClick={() => setVerNovidades(true)}
           title={`Ver novidades do sistema${import.meta.env.VITE_APP_COMMIT ? ` · commit ${import.meta.env.VITE_APP_COMMIT}` : ''}`}
         >
           v{import.meta.env.VITE_APP_VERSION}
-        </button>
-        {verNovidades && (
-          <Suspense fallback={null}>
-            <Novidades onClose={() => setVerNovidades(false)} />
-          </Suspense>
-        )}
+        </Link>
       </div>
     </aside>
   );

@@ -1,0 +1,56 @@
+/* Tela Novidades do sistema — tudo preso em .novidades-tela; cores das variáveis do sistema (tema claro/escuro). */
+.novidades-tela { display: flex; flex-direction: column; gap: 0.9rem; color: var(--text-primary); max-width: 920px; }
+.novidades-tela .text-h1 { display: flex; align-items: center; gap: 0.4rem; }
+
+.nov-filtros { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.nov-busca {
+  flex: 1 1 260px; display: flex; align-items: center; gap: 0.4rem; min-height: 34px; padding: 0 0.6rem;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-secondary);
+}
+.nov-busca:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+.nov-busca input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text-primary); font: inherit; font-size: 0.82rem; }
+.nov-sel {
+  min-height: 34px; padding: 0.3rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text-primary); font: inherit; font-size: 0.82rem;
+}
+.nov-tipos { display: flex; flex-wrap: wrap; gap: 0.35rem; flex-basis: 100%; }
+.nov-limpar {
+  display: inline-flex; align-items: center; gap: 0.25rem; border: 0; background: none; padding: 0.2rem 0;
+  color: var(--primary); font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer;
+}
+.nov-conta, .nov-vazio { margin: 0; font-size: 0.8rem; color: var(--text-secondary); }
+
+/* etiqueta do tipo (também botão de filtro) */
+.nov-tipo {
+  display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.12rem 0.55rem; border-radius: 999px;
+  border: 1px solid transparent; font: inherit; font-size: 0.7rem; font-weight: 700;
+  background: var(--primary-light); color: var(--primary);
+}
+.nov-tipo.t-correcao { background: var(--warning-light); color: var(--warning); }
+.nov-tipo.t-desempenho { background: var(--success-light); color: var(--success); }
+.nov-tipo.t-removido { background: var(--danger-light); color: var(--danger); }
+.nov-tipo.t-mudanca { background: var(--border); color: var(--text-secondary); }
+button.nov-tipo { cursor: pointer; padding: 0.3rem 0.7rem; font-size: 0.76rem; opacity: 0.75; }
+button.nov-tipo:hover { opacity: 1; }
+button.nov-tipo.ativo { opacity: 1; border-color: currentColor; }
+button.nov-tipo span { font-weight: 500; opacity: 0.8; }
+
+.nov-versao header { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.nov-versao h2 { margin: 0; font-size: 1.05rem; }
+.nov-data { font-size: 0.78rem; color: var(--text-secondary); }
+.nov-atual { font-size: 0.68rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--success-light); color: var(--success); }
+.nov-resumo { margin: 0 0 0.6rem; font-size: 0.85rem; color: var(--text-secondary); }
+.nov-versao ul { list-style: none; margin: 0; padding: 0; display: grid; }
+.nov-versao li { display: grid; grid-template-columns: 190px 1fr; gap: 0.75rem; padding: 0.55rem 0; border-top: 1px solid var(--border); }
+.nov-versao li:first-child { border-top: 0; }
+.nov-versao li p { margin: 0; font-size: 0.86rem; line-height: 1.5; }
+.nov-versao code { font-size: 0.8em; padding: 0.05rem 0.3rem; border-radius: 4px; background: var(--bg-secondary, rgba(0, 0, 0, 0.05)); }
+.nov-marcas { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: flex-start; align-content: flex-start; }
+.nov-area {
+  border: 0; background: none; padding: 0.12rem 0; font: inherit; font-size: 0.72rem; color: var(--text-secondary); cursor: pointer;
+}
+.nov-area:hover { color: var(--primary); text-decoration: underline; }
+
+@media (max-width: 640px) {
+  .nov-versao li { grid-template-columns: 1fr; gap: 0.3rem; }
+}

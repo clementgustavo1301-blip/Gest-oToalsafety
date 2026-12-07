@@ -36,6 +36,7 @@ const SstTvControlCenterPage = lazy(() => import('./pages/SstTvControlCenterPage
 const IPASystem = lazy(() => import('./App.tsx'));
 const IntegracaoPage = lazy(() => import('./integracao/IntegracaoPage.tsx'));
 const TotalsafetyPage = lazy(() => import('./totalsafety/TotalsafetyPage.tsx'));
+const NovidadesPage = lazy(() => import('./novidades/NovidadesPage.tsx'));
 const PortalClientePage = lazy(() => import('./portal-cliente/PortalClientePage.tsx'));
 
 // Novo componente para proteger o layout dependendo do perfil
@@ -185,6 +186,12 @@ const AppLayout = () => {
                 </ProtectedRoute>
               } />
             ))}
+            {/* novidades do sistema: qualquer setor logado (link na versão do rodapé do menu) */}
+            <Route path="/novidades" element={
+              <ProtectedRoute>
+                <NovidadesPage />
+              </ProtectedRoute>
+            } />
             <Route path="/sst/tv" element={
               <ProtectedRoute allowedSectors={['SST', 'Diretoria', 'Admin', 'IPA']}>
                 <SstTvControlCenterPage />
