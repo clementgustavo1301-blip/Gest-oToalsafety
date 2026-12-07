@@ -120,8 +120,16 @@ async function todas(consulta) {
   }
 }
 
+/** Empresas escolhidas de um acesso restrito (portal_acesso_empresas). */
+export async function empresasDoAcesso(sb, acessoId) {
+  const { data, error } = await sb.from('portal_acesso_empresas').select('company_id').eq('acesso_id', acessoId);
+  if (error) throw error;
+  return (data || []).map((l) => l.company_id);
+}
+
 /**
- * Escopo de um acesso: o que ele pode ver. alvo = { grupo } ou { empresa }.
+ * Escopo de um acesso: o que ele pode ver. alvo = { grupo }, { grupo, so: [ids] } (só algumas empresas do grupo)
+ * ou { empresa }. Com `so`, vale só o que estiver no grupo E na lista (lista vazia = nada).
  * Devolve { cliente, grupos, empresas } (empresas com CNPJ só em dígitos).
  */
 export async function carregarEscopo(sb, alvo) {
@@ -129,7 +137,9 @@ export async function carregarEscopo(sb, alvo) {
     const { data: g, error } = await sb.from('groups').select('id, name').eq('id', alvo.grupo).maybeSingle();
     if (error) throw error;
     if (!g) return null;
-    const emps = await todas(() => sb.from('companies').select('id, name, cnpj, group_id').eq('group_id', g.id).order('name'));
+    const doGrupo = await todas(() => sb.from('companies').select('id, name, cnpj, group_id').eq('group_id', g.id).order('name'));
+    const so = Array.isArray(alvo.so) ? new Set(alvo.so) : null;
+    const emps = so ? doGrupo.filter((e) => so.has(e.id)) : doGrupo;
     return {
       cliente: { tipo: 'grupo', id: g.id, nome: g.name },
       grupos: [{ id: g.id, nome: g.name }],

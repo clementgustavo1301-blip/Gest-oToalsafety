@@ -29,6 +29,7 @@ async function chamar(metodo, { query, corpo } = {}) {
 const dataHora = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
 const pequeno = { fontSize: '0.75rem', color: 'var(--text-secondary)' };
+const opcao = { display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' };
 const icone = { padding: '0.3rem', width: 30, height: 30, display: 'inline-grid', placeItems: 'center', flex: 'none' };
 
 const situacao = (a) => {
@@ -44,8 +45,9 @@ const AcessoPortal = ({ grupoId = null, empresaId = null }) => {
   const [acessos, setAcessos] = useState([]);
   // { grupo, empresas } no grupo; { empresa, grupo, acessosDoGrupo } na empresa
   const [info, setInfo] = useState({});
-  // para quem é o acesso novo (só no grupo): 'grupo' ou o id de uma empresa
-  const [para, setPara] = useState('grupo');
+  // o que o acesso novo vê (só no grupo): o grupo todo ou as empresas marcadas
+  const [escolher, setEscolher] = useState(false);
+  const [marcadas, setMarcadas] = useState([]);
   const [carregando, setCarregando] = useState(true);
   const [email, setEmail] = useState('');
   const [erro, setErro] = useState('');
@@ -86,8 +88,10 @@ const AcessoPortal = ({ grupoId = null, empresaId = null }) => {
   };
 
   const criar = () => agir(async () => {
-    const destino = grupoId && para !== 'grupo' ? { empresa: para } : alvo;
+    const destino = grupoId && escolher ? { grupo: grupoId, empresas: marcadas } : alvo;
     const b = await chamar('POST', { corpo: { acao: 'criar', ...destino, email } });
+    setEscolher(false);
+    setMarcadas([]);
     setNova({ email: b.acesso.email, senha: b.senha });
     setCopiado(false);
     setEmail('');
@@ -156,7 +160,11 @@ const AcessoPortal = ({ grupoId = null, empresaId = null }) => {
         <div>
           {acessos.map((a) => {
             const s = situacao(a);
-            const ve = a.group_id ? 'Grupo todo' : nomeEmpresa(a.company_id);
+            const ve = a.company_id
+              ? nomeEmpresa(a.company_id)
+              : a.restrito
+                ? (a.empresas || []).map(nomeEmpresa).join(', ') || 'nenhuma empresa'
+                : 'Grupo todo';
             return (
               <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.45rem 0', borderTop: '1px solid var(--border)', fontSize: '0.8125rem', opacity: a.ativo ? 1 : 0.6 }}>
                 <span title={s.texto} aria-label={s.texto} style={{ flex: 'none', width: 8, height: 8, borderRadius: '50%', background: s.cor }} />
@@ -191,16 +199,34 @@ const AcessoPortal = ({ grupoId = null, empresaId = null }) => {
           onChange={(e) => setEmail(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (email.trim()) criar(); } }}
         />
-        {grupoId && empresas.length > 0 && (
-          <select className="modal-input" style={{ flex: '0 1 170px', minWidth: 0 }} aria-label="O que o acesso vê" title="O que o acesso vê" value={para} onChange={(e) => setPara(e.target.value)}>
-            <option value="grupo">Grupo todo</option>
-            {empresas.map((x) => <option key={x.id} value={x.id}>Só {x.nome}</option>)}
-          </select>
-        )}
-        <button type="button" className="btn btn-primary" style={{ padding: '0.45rem 0.8rem', fontSize: '0.8125rem' }} disabled={ocupado || !email.trim()} onClick={criar}>
+        <button type="button" className="btn btn-primary" style={{ padding: '0.45rem 0.8rem', fontSize: '0.8125rem' }} disabled={ocupado || !email.trim() || (escolher && !marcadas.length)} onClick={criar}>
           <UserPlus size={14} /> Criar
         </button>
       </div>
+      {grupoId && empresas.length > 1 && (
+        <div style={{ fontSize: '0.8125rem', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+          <div role="radiogroup" aria-label="O que o acesso vê" style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={pequeno}>Vê:</span>
+            <label style={opcao}><input type="radio" name={`ve-${grupoId}`} checked={!escolher} onChange={() => setEscolher(false)} /> Grupo todo</label>
+            <label style={opcao}><input type="radio" name={`ve-${grupoId}`} checked={escolher} onChange={() => setEscolher(true)} /> Escolher empresas</label>
+          </div>
+          {escolher && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', paddingLeft: '1.6rem' }}>
+              {empresas.map((x) => (
+                <label key={x.id} style={opcao}>
+                  <input
+                    type="checkbox"
+                    checked={marcadas.includes(x.id)}
+                    onChange={(e) => setMarcadas((m) => (e.target.checked ? [...m, x.id] : m.filter((id) => id !== x.id)))}
+                  />
+                  {x.nome}
+                </label>
+              ))}
+              {!marcadas.length && <span style={pequeno}>Marque pelo menos uma.</span>}
+            </div>
+          )}
+        </div>
+      )}
       <div style={pequeno}>A senha é gerada e aparece só uma vez, ao criar ou resetar.</div>
       {erro && <div role="alert" style={{ fontSize: '0.8125rem', color: 'var(--danger)' }}>{erro}</div>}
     </div>

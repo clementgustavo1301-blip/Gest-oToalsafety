@@ -3,6 +3,8 @@
 //   GET  /api/portal-acessos?grupo=<id>   → { grupo, empresas, acessos }  (acessos do grupo e das empresas dele; sem senha)
 //   GET  /api/portal-acessos?empresa=<id> → { empresa, grupo, acessosDoGrupo, acessos }
 //   POST /api/portal-acessos  { acao: 'criar', grupo | empresa, email }   → { acesso, senha }  (senha só desta vez)
+//   POST /api/portal-acessos  { acao: 'criar', grupo, empresas: [ids], email } → só essas empresas do grupo
+//        (uma só vira acesso da empresa; várias viram acesso do grupo "restrito" a elas)
 //   POST /api/portal-acessos  { acao: 'resetar', id }                       → { senha }          (senha só desta vez)
 //   POST /api/portal-acessos  { acao: 'ativo', id, ativo }
 //
@@ -13,7 +15,7 @@ import { conferirAcesso } from './sgg.js';
 import { emailValido, gerarSenha, normalizarEmail, resposta, resumirSenha, supabasePortal } from './_portal.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CAMPOS = 'id, email, ativo, group_id, company_id, ultimo_acesso, senha_gerada_em, bloqueado_ate, criado_em';
+const CAMPOS = 'id, email, ativo, group_id, company_id, restrito, ultimo_acesso, senha_gerada_em, bloqueado_ate, criado_em';
 
 /** Confere o login da equipe. Devolve { sb, usuario } ou { erro: Response }. */
 async function equipe(request, env = process.env) {
@@ -68,23 +70,31 @@ async function listar(sb, alvo) {
     const dasEmpresas = empresas.length
       ? await ler(sb.from('portal_acessos').select(CAMPOS).in('company_id', empresas.map((x) => x.id)).order('criado_em'))
       : [];
+    const restritos = doGrupo.filter((a) => a.restrito).map((a) => a.id);
+    const escolhidas = restritos.length
+      ? await ler(sb.from('portal_acesso_empresas').select('acesso_id, company_id').in('acesso_id', restritos))
+      : [];
+    const comEmpresas = doGrupo.map((a) => (a.restrito ? { ...a, empresas: escolhidas.filter((l) => l.acesso_id === a.id).map((l) => l.company_id) } : a));
     return {
       grupo: grupos[0] ? { id: grupos[0].id, nome: grupos[0].name } : null,
       empresas: empresas.map((x) => ({ id: x.id, nome: x.name })),
-      acessos: [...doGrupo, ...dasEmpresas].sort(porCriacao),
+      acessos: [...comEmpresas, ...dasEmpresas].sort(porCriacao),
     };
   }
   const [empresa] = await ler(sb.from('companies').select('id, name, group_id').eq('id', alvo.id));
   const acessos = await ler(sb.from('portal_acessos').select(CAMPOS).eq('company_id', alvo.id).order('criado_em'));
   if (!empresa?.group_id) return { empresa: empresa ? { id: empresa.id, nome: empresa.name } : null, grupo: null, acessosDoGrupo: 0, acessos };
-  const [grupos, doGrupo] = await Promise.all([
+  const [grupos, doGrupo, escolhida] = await Promise.all([
     ler(sb.from('groups').select('id, name').eq('id', empresa.group_id)),
-    ler(sb.from('portal_acessos').select('id, ativo').eq('group_id', empresa.group_id)),
+    ler(sb.from('portal_acessos').select('id, ativo, restrito').eq('group_id', empresa.group_id)),
+    ler(sb.from('portal_acesso_empresas').select('acesso_id').eq('company_id', empresa.id)),
   ]);
+  const veEsta = new Set(escolhida.map((l) => l.acesso_id));
   return {
     empresa: { id: empresa.id, nome: empresa.name },
     grupo: grupos[0] ? { id: grupos[0].id, nome: grupos[0].name } : null,
-    acessosDoGrupo: doGrupo.filter((x) => x.ativo).length,
+    // acessos do grupo que veem esta empresa: o grupo todo, ou restritos que a escolheram
+    acessosDoGrupo: doGrupo.filter((x) => x.ativo && (!x.restrito || veEsta.has(x.id))).length,
     acessos,
   };
 }
@@ -110,7 +120,7 @@ export async function POST(request) {
 }
 
 async function criar({ sb, usuario }, corpo) {
-  const alvo = alvoDe(corpo);
+  let alvo = alvoDe(corpo);
   if (!alvo) return resposta(400, { ok: false, erro: 'Informe o grupo ou a empresa' });
   const email = normalizarEmail(corpo.email);
   if (!emailValido(email)) return resposta(400, { ok: false, erro: 'E-mail inválido' });
@@ -118,14 +128,37 @@ async function criar({ sb, usuario }, corpo) {
   if (e1) throw e1;
   if (!existe) return resposta(404, { ok: false, erro: alvo.tabela === 'groups' ? 'Grupo não encontrado' : 'Empresa não encontrada' });
 
+  // algumas empresas do grupo: todas têm que ser do grupo
+  let escolhidas = null;
+  if (corpo.empresas !== undefined) {
+    const lista = Array.isArray(corpo.empresas) ? [...new Set(corpo.empresas)] : [];
+    if (alvo.tabela !== 'groups' || !lista.length || !lista.every((id) => typeof id === 'string' && UUID.test(id))) {
+      return resposta(400, { ok: false, erro: 'Escolha as empresas do grupo' });
+    }
+    const { data: doGrupo, error: e2 } = await sb.from('companies').select('id').eq('group_id', alvo.id).in('id', lista);
+    if (e2) throw e2;
+    if ((doGrupo || []).length !== lista.length) return resposta(400, { ok: false, erro: 'Empresa fora do grupo' });
+    if (lista.length === 1) alvo = { coluna: 'company_id', id: lista[0], tabela: 'companies' };
+    else escolhidas = lista;
+  }
+
   const senha = gerarSenha();
   const { data, error } = await sb
     .from('portal_acessos')
-    .insert({ [alvo.coluna]: alvo.id, email, senha_hash: await resumirSenha(senha), criado_por: usuario })
+    .insert({ [alvo.coluna]: alvo.id, email, senha_hash: await resumirSenha(senha), criado_por: usuario, ...(escolhidas ? { restrito: true } : {}) })
     .select(CAMPOS)
     .single();
   if (error?.code === '23505') return resposta(409, { ok: false, erro: 'Esse e-mail já tem acesso ao portal' });
   if (error) throw error;
+  if (escolhidas) {
+    const { error: e3 } = await sb.from('portal_acesso_empresas').insert(escolhidas.map((company_id) => ({ acesso_id: data.id, company_id })));
+    if (e3) {
+      // restrito sem empresas não vê nada; mesmo assim, desfaz o acesso que acabou de criar
+      await sb.from('portal_acessos').delete().eq('id', data.id);
+      throw e3;
+    }
+    return resposta(200, { ok: true, acesso: { ...data, empresas: escolhidas }, senha });
+  }
   return resposta(200, { ok: true, acesso: data, senha });
 }
 

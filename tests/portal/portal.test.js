@@ -1,7 +1,7 @@
 // Testes do Portal do cliente (docs/portal-cliente.md): senha, sessão, login com bloqueio, escopo por grupo/empresa,
 // SGG só da empresa do acesso, cache e a gestão de acessos pela equipe. Supabase e SGG simulados; dados fictícios.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { baseFicticia, bancoFalso, E1, E2, E3, G1, G2 } from './_banco.js'
+import { baseFicticia, bancoFalso, E1, E2, E3, E4, G1, G2 } from './_banco.js'
 
 const acesso = vi.hoisted(() => ({ resultado: null, sb: null }))
 vi.mock('../../api/sgg.js', () => ({ conferirAcesso: vi.fn(async () => acesso.resultado) }))
@@ -562,5 +562,61 @@ describe('acessos pela equipe: grupo e empresas na mesma tela', () => {
     const c = cookieDaResposta(await entrar('emp1@teste.com', criado.senha))
     const b = await (await dados(c)).json()
     expect(b.empresas.map((e) => e.id)).toEqual([E1])
+  })
+})
+
+describe('acesso com algumas empresas do grupo (restrito)', () => {
+  const sgg = (cookie, q) => portal.GET(pedido(`/api/portal?acao=sgg&${q}`, { cookie }))
+  const criar = (corpo) => equipe('POST', { corpo: { acao: 'criar', email: 'parte@teste.com', ...corpo } })
+  beforeEach(() => {
+    acesso.sb.tabelas.companies.push({ id: E4, name: 'EMPRESA TESTE QUATRO', cnpj: '44.444.444/0001-44', group_id: G1 })
+  })
+
+  it('vê só as empresas escolhidas; a outra do grupo e as de outro cliente → 404', async () => {
+    vi.stubGlobal('fetch', sggFalso())
+    const b = await (await criar({ grupo: G1, empresas: [E1, E4] })).json()
+    expect(b.acesso).toMatchObject({ group_id: G1, restrito: true })
+    expect(b.acesso.empresas.sort()).toEqual([E1, E4].sort())
+    const c = cookieDaResposta(await entrar('parte@teste.com', b.senha))
+    const d = await (await dados(c)).json()
+    expect(d.empresas.map((e) => e.id).sort()).toEqual([E1, E4].sort())
+    // E2 é do mesmo grupo mas não foi escolhida: nem programas/eventos dela
+    expect(JSON.stringify(d)).not.toMatch(/EMPRESA TESTE DOIS|"t1"|OUTRO CLIENTE/)
+    expect((await sgg(c, `tipo=empresa&empresa=${E2}`)).status).toBe(404)
+    expect((await sgg(c, `tipo=empresa&empresa=${E3}`)).status).toBe(404)
+    expect((await sgg(c, `tipo=empresa&empresa=${E1}`)).status).toBe(200)
+  })
+  it('empresa escolhida apagada/movida: some do acesso; sem nenhuma, não vê nada (nunca o grupo todo)', async () => {
+    const b = await (await criar({ grupo: G1, empresas: [E1, E4] })).json()
+    const c = cookieDaResposta(await entrar('parte@teste.com', b.senha))
+    acesso.sb.tabelas.companies.find((e) => e.id === E4).group_id = G2
+    expect((await (await dados(c)).json()).empresas.map((e) => e.id)).toEqual([E1])
+    acesso.sb.tabelas.portal_acesso_empresas.length = 0
+    const d = await (await dados(c)).json()
+    expect(d.empresas).toEqual([])
+    expect(d.programas).toEqual([])
+    expect(d.eventos).toEqual([])
+  })
+  it('uma empresa só vira acesso da empresa', async () => {
+    const b = await (await criar({ grupo: G1, empresas: [E2] })).json()
+    expect(b.acesso).toMatchObject({ company_id: E2 })
+    expect(b.acesso.group_id ?? null).toBeNull()
+  })
+  it('recusa empresa de outro grupo, lista vazia, id inválido e empresas sem grupo', async () => {
+    expect((await criar({ grupo: G1, empresas: [E1, E3] })).status).toBe(400)
+    expect((await criar({ grupo: G1, empresas: [] })).status).toBe(400)
+    expect((await criar({ grupo: G1, empresas: ['x', E1] })).status).toBe(400)
+    expect((await criar({ grupo: G1, empresas: 'tudo' })).status).toBe(400)
+    expect((await criar({ empresa: E1, empresas: [E1, E4] })).status).toBe(400)
+    expect(acesso.sb.tabelas.portal_acessos).toHaveLength(0)
+  })
+  it('lista: o acesso restrito traz as empresas; na empresa conta só quem a vê', async () => {
+    await criar({ grupo: G1, empresas: [E1, E4] })
+    await equipe('POST', { corpo: { acao: 'criar', grupo: G1, email: 'todo@teste.com' } })
+    const g = await (await equipe('GET', { query: `?grupo=${G1}` })).json()
+    expect(g.acessos.find((a) => a.email === 'parte@teste.com').empresas.sort()).toEqual([E1, E4].sort())
+    expect(g.acessos.find((a) => a.email === 'todo@teste.com')).not.toHaveProperty('empresas')
+    expect((await (await equipe('GET', { query: `?empresa=${E1}` })).json()).acessosDoGrupo).toBe(2)
+    expect((await (await equipe('GET', { query: `?empresa=${E2}` })).json()).acessosDoGrupo).toBe(1)
   })
 })

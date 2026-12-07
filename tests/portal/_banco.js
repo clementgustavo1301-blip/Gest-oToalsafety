@@ -22,12 +22,22 @@ export function bancoFalso(inicial = {}) {
     const executar = () => {
       chamadas.push({ tabela, modo, valores })
       if (modo === 'insert') {
-        const nova = { id: randomUUID(), ativo: true, sessao_versao: 1, falhas: 0, bloqueado_ate: null, ultimo_acesso: null, criado_em: new Date().toISOString(), senha_gerada_em: new Date().toISOString(), ...valores }
-        for (const c of unicos[tabela] ?? []) {
-          if (linhas().some((l) => l[c] === nova[c])) return { data: null, error: { code: '23505', message: 'duplicado' } }
+        const padrao = tabela === 'portal_acessos'
+          ? { id: randomUUID(), ativo: true, restrito: false, sessao_versao: 1, falhas: 0, bloqueado_ate: null, ultimo_acesso: null, criado_em: new Date().toISOString(), senha_gerada_em: new Date().toISOString() }
+          : {}
+        const novas = (Array.isArray(valores) ? valores : [valores]).map((v) => ({ ...padrao, ...v }))
+        for (const nova of novas) {
+          for (const c of unicos[tabela] ?? []) {
+            if (linhas().some((l) => l[c] === nova[c])) return { data: null, error: { code: '23505', message: 'duplicado' } }
+          }
         }
-        linhas().push(nova)
-        return { data: [recortar(nova)], error: null }
+        linhas().push(...novas)
+        return { data: novas.map(recortar), error: null }
+      }
+      if (modo === 'delete') {
+        const fica = linhas().filter((l) => !filtros.every((f) => f(l)))
+        tabelas[tabela] = fica
+        return { data: null, error: null }
       }
       if (modo === 'upsert') {
         const c = unicos[tabela][0]
@@ -56,6 +66,7 @@ export function bancoFalso(inicial = {}) {
       insert: (v) => ((modo = 'insert'), (valores = v), q),
       update: (v) => ((modo = 'update'), (valores = v), q),
       upsert: (v) => ((modo = 'upsert'), (valores = v), q),
+      delete: () => ((modo = 'delete'), q),
       maybeSingle: async () => {
         const r = executar()
         return { data: r.data?.[0] ?? null, error: r.error }
@@ -83,8 +94,9 @@ export const G2 = '22222222-2222-4222-8222-222222222222'
 export const E1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 export const E2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 export const E3 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+export const E4 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 
-/** Dois grupos fictícios: G1 com E1 e E2; G2 com E3 (outro cliente). */
+/** Dois grupos fictícios: G1 com E1 e E2; G2 com E3 (outro cliente). E4 (do G1) só nos testes que a acrescentam. */
 export const baseFicticia = () => ({
   groups: [{ id: G1, name: '01 - GRUPO TESTE' }, { id: G2, name: '02 - OUTRO CLIENTE' }],
   companies: [
@@ -102,5 +114,6 @@ export const baseFicticia = () => ({
     { id: 't2', company_id: E3, title: 'NR-35', date: '2026-11-11', time: '08:00', status: 'agendado', activity_type: 'Treinamento', description: '' },
   ],
   portal_acessos: [],
+  portal_acesso_empresas: [],
   portal_cache: [],
 })

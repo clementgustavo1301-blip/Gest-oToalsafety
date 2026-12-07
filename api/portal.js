@@ -12,7 +12,7 @@
 import { conferirAcesso } from './sgg.js';
 import {
   BLOQUEIO_MIN, carregarDados, carregarEscopo, conferirSenha, consultarSgg, cookieApagar, cookieDe, cookieSessao,
-  criarSessao, ErroSgg, gastarTempo, lerSessao, MAX_FALHAS, normalizarEmail, resposta, supabasePortal, TIPOS,
+  criarSessao, empresasDoAcesso, ErroSgg, gastarTempo, lerSessao, MAX_FALHAS, normalizarEmail, resposta, supabasePortal, TIPOS,
 } from './_portal.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -55,14 +55,18 @@ export async function obterEscopo(request, sb, segredo, url) {
   if (!sessao) return { erro: resposta(401, { ok: false, erro: 'Sessão expirada. Entre de novo.' }) };
   const { data: acesso, error } = await sb
     .from('portal_acessos')
-    .select('id, group_id, company_id, ativo, sessao_versao')
+    .select('id, group_id, company_id, restrito, ativo, sessao_versao')
     .eq('id', sessao.a)
     .maybeSingle();
   if (error) throw error;
   if (!acesso || !acesso.ativo || acesso.sessao_versao !== sessao.v) {
     return { erro: resposta(401, { ok: false, erro: 'Sessão expirada. Entre de novo.' }, { 'Set-Cookie': cookieApagar() }) };
   }
-  const escopo = await carregarEscopo(sb, acesso.group_id ? { grupo: acesso.group_id } : { empresa: acesso.company_id });
+  // restrito: só as empresas escolhidas (nunca o grupo todo, nem com a lista vazia)
+  const alvo = acesso.company_id
+    ? { empresa: acesso.company_id }
+    : acesso.restrito ? { grupo: acesso.group_id, so: await empresasDoAcesso(sb, acesso.id) } : { grupo: acesso.group_id };
+  const escopo = await carregarEscopo(sb, alvo);
   if (!escopo) return { erro: resposta(404, { ok: false, erro: 'Cadastro do cliente não encontrado' }) };
   return { escopo };
 }

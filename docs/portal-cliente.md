@@ -12,10 +12,13 @@ Veio da POC do IpaPlus (visão do cliente, testada com dois clientes reais). **N
 | Acesso criado em | O cliente vê |
 |---|---|
 | **Grupo** (Empresas → editar grupo → "Acesso ao portal") | todas as empresas do grupo, podendo filtrar por empresa |
+| **Algumas empresas do grupo** (editar grupo → "Vê: Escolher empresas") | só as empresas marcadas (uma só vira acesso da empresa) |
 | **Empresa** (editar empresa → "Acesso ao portal") | só aquela empresa |
 
+- Acesso de **grupo todo** passa a ver sozinho as empresas que entrarem no grupo depois. Acesso com **empresas escolhidas** não: vê só as marcadas que ainda estiverem no grupo. Se todas forem apagadas ou saírem do grupo, ele **não vê nada** (nunca vira "grupo todo"; coluna `restrito`).
+
 - Um e-mail = um acesso. O mesmo grupo ou empresa pode ter vários acessos (um por pessoa do cliente).
-- **Na edição do grupo** aparecem o grupo, as empresas dele e **todos** os acessos: os do grupo ("Vê: grupo todo") e os de cada empresa ("Vê: só …"). Ao criar, escolhe-se no campo "Vê" se é para o grupo todo ou para uma empresa só.
+- **Na edição do grupo** aparecem o grupo, as empresas dele e **todos** os acessos: os do grupo ("Vê: grupo todo") e os de cada empresa ("Vê: só …"). Ao criar, escolhe-se em "Vê" o grupo todo ou, com mais de uma empresa no grupo, "Escolher empresas" e marca-se quais.
 - **Na edição da empresa** aparecem os acessos dela, o grupo e quantos acessos do grupo também veem a empresa (esses ficam na edição do grupo).
 - **Quem cria, reseta e desativa:** quem tem a aba Integração/Totalsafety (vínculo aprovado em SST, Diretoria ou Admin, papel Admin ou setor IPA). Mesma regra de `conferirAcesso` (`api/sgg.js`).
 
@@ -55,7 +58,7 @@ O SGG aceita **60 consultas por minuto** (páginas de 100). Um grupo com 3 empre
 - A tela faz as consultas uma por vez, com 1 s de intervalo só quando a resposta não veio do cache. Se o SGG responder "limite excedido", espera e tenta de novo.
 
 ## Configuração
-1. Rodar `supabase/portal_cliente.sql` no SQL Editor do Supabase (só cria tabelas novas; pode rodar de novo).
+1. Rodar `supabase/portal_cliente.sql` no SQL Editor do Supabase (só cria tabelas novas: `portal_acessos`, `portal_acesso_empresas`, `portal_cache`; pode rodar de novo).
 2. Vercel: variável **`PORTAL_SESSAO_SEGREDO`** (texto aleatório longo, ex.: `openssl rand -base64 48`), em Production e Preview. Já usa `SGG_API_KEY` e `SUPABASE_SERVICE_ROLE_KEY`.
 
 Sem o SQL ou sem a variável, só o portal mostra erro; o resto do sistema não muda.
@@ -75,11 +78,12 @@ Sem o SQL ou sem a variável, só o portal mostra erro; o resto do sistema não 
 | `GET ?grupo=<id>` | grupo, empresas dele e acessos do grupo e das empresas (sem senha) |
 | `GET ?empresa=<id>` | empresa, grupo, quantos acessos do grupo a veem e os acessos dela (sem senha) |
 | `POST {acao:'criar', grupo\|empresa, email}` | cria e devolve a senha gerada (uma vez) |
+| `POST {acao:'criar', grupo, empresas:[ids], email}` | acesso só a essas empresas do grupo (todas conferidas como do grupo) |
 | `POST {acao:'resetar', id}` | gera senha nova e devolve (uma vez) |
 | `POST {acao:'ativo', id, ativo}` | ativa ou desativa |
 
 ## Testes
-`npm test` (Vitest, `tests/portal/`, 48 testes): senha e sessão, bloqueio por tentativas, filtro por grupo/empresa, registros de outra empresa descartados, campos sigilosos fora da resposta, cache, regras de acesso da equipe. Supabase e SGG simulados, dados fictícios.
+`npm test` (Vitest, `tests/portal/`, 53 testes): senha e sessão, bloqueio por tentativas, filtro por grupo/empresa, registros de outra empresa descartados, campos sigilosos fora da resposta, cache, regras de acesso da equipe. Supabase e SGG simulados, dados fictícios.
 
 **Isolamento entre clientes** (bloco `isolamento entre clientes`, crítico): dois clientes logados ao mesmo tempo só veem o seu; acesso de empresa não vê a empresa irmã; empresa de outro cliente → 404 em todos os tipos de consulta e formas de escrever o id, sem chamar o SGG; o cache de um cliente nunca aparece para outro; `?previa=` sem login da equipe é ignorada e com token falso é recusada; cookie forjado, trocado ou de acesso apagado → 401; empresa que muda de grupo sai na hora; CNPJ repetido em outro cliente bloqueia a consulta; respostas com `Cache-Control: no-store`. Os filtros do servidor foram removidos de propósito para conferir que os testes falham sem eles.
 
@@ -97,6 +101,8 @@ with c as (select id, name, group_id, regexp_replace(coalesce(cnpj,''),'\D','','
 select a.d as cnpj, a.name, a.group_id, b.name, b.group_id from c a join c b on a.d = b.d and a.id < b.id
 where length(a.d) = 14 and a.group_id is distinct from b.group_id;
 ```
+Acesso com empresas escolhidas conferido ao vivo também (grupo com 3 empresas, 2 escolhidas): vê só as duas, a terceira dá 404 nos 5 tipos de consulta, e sem nenhuma escolhida não vê nada.
+
 Resultado vazio = nenhum risco. Linha devolvida = corrigir o cadastro (até lá o portal bloqueia o SGG dessas empresas).
 
 A tela da equipe ("Acesso ao portal" nos modais) foi testada pela API; falta olhar a tela logado na equipe.
