@@ -486,6 +486,22 @@ export const OFFICIAL_TRAINING_MODELS = [
     }
   },
   {
+    "id": "nr12-nr01-nr06-4h",
+    "category": "NR-12 Máquinas e Equipamentos",
+    "name": "NR-12 – Segurança no Trabalho em Máquinas e Equipamentos (NR-01, NR-06 e NR-12) (4h)",
+    "title": "NR-12 – Segurança no Trabalho em Máquinas e Equipamentos",
+    "duration": "04 horas",
+    "validade": "24 meses",
+    "description": "com carga horária de 04 horas, desenvolvido em conformidade com as Normas Regulamentadoras NR-01, NR-06 e NR-12, bem como demais requisitos técnicos e legais aplicáveis.",
+    "content": "Módulo I: Introdução, Conceitos Gerais e Legislação (1 hora):\nHistórico da NR 12 e objetivos da norma.\nResponsabilidades do empregador e dos trabalhadores.\nConceitos fundamentais de segurança no trabalho com máquinas.\nConceito de zona de perigo e ponto de operação.\nMódulo II: Percepção e Reconhecimento de Riscos (2 horas):\nTipos de riscos associados a máquinas:\nMecânicos: Prensamento, esmagamento, corte, aprisionamento e projeção de materiais.\nElétricos: Choque elétrico, curto-circuito e queimaduras.\nOutros: Térmicos, ruído, vibração e ergonomia na operação.\nAnálise de acidentes de trabalho típicos e suas causas estruturais.\nMódulo III: Sistemas de Proteção e Dispositivos de Segurança (2 horas):\nProteções Fixas e Móveis: Conceito, diferenças e quando devem ser utilizadas.\nDispositivos de Segurança (Anexo I):\nIntertravamentos, chaves de segurança e cortinas de luz.\nComandos bimanual e pedais de acionamento.\nPrincípio da Falha Segura: Por que nunca burlar ou desativar proteções de máquinas.\nMódulo IV: Procedimentos de Trabalho e Segurança na Manutenção (1 hora):\nProcedimento Operacional Padrão (POP) e Permissão de Trabalho (PT).\nLOTO (Lockout / Tagout): Bloqueio, sinalização e etiquetagem de energias perigosas durante intervenções e manutenção.\nVerificação prévia da máquina antes do uso (checklist diário).\nUso correto de Equipamentos de Proteção Individual (EPIs) e Coletiva (EPCs).\nMódulo V: Parada de Emergência e Procedimentos de Urgência (1 hora):\nDispositivos de parada de emergência: Localização, tipos (botões \"cogumelo\", cabos) e funcionamento.\nO que fazer em situações de emergência ou anomalias no funcionamento da máquina.\nNoções básicas de Primeiros Socorros em acidentes com máquinas (atendimento inicial e socorro especializado).\nMódulo VI: Avaliação e Inspeção Prática (1 hora):\nReconhecimento visual dos pontos de risco diretamente na fábrica/oficina ou através de estudos de caso reais.\nAplicação do checklist de segurança.\nAvaliação de fixação de conhecimento (teórica ou prática) e encerramento.\nEquipamentos de Proteção Individual (NR-06):\nLegislação aplicável, Certificado de Aprovação (CA), classificação dos EPIs e responsabilidades do empregador, do trabalhador, do fabricante e do importador.\nCritérios para seleção, fornecimento, utilização, inspeção, guarda, higienização, manutenção, substituição e descarte dos Equipamentos de Proteção Individual.\nIdentificação de riscos, limitações de uso, conservação dos equipamentos, registro de fornecimento, controle e rastreabilidade dos EPIs.\nProcedimentos de inspeção, identificação de não conformidades, avaliação das condições de uso e aplicação prática da NR-06.",
+    "modelType": "modelo1",
+    "defaultInstructor": {
+      "name": "Geraldo Fernandes de Oliveira Junior",
+      "role": "Instrutor Técnico Especialista",
+      "registration": "MTE0141081/SP"
+    }
+  },
+  {
     "id": "nr06-epi",
     "category": "NR-06 Equipamentos de Proteção Individual",
     "name": "NR-06 – Equipamentos de Proteção Individual – EPI (16h)",

@@ -541,6 +541,7 @@ const TrainingCertificatesPage = () => {
   // Estados do Gerador de Certificados em PDF
   // ----------------------------------------------------
   const defaultOfficialModel = OFFICIAL_TRAINING_MODELS[0];
+  const [selectedPresetId, setSelectedPresetId] = useState(defaultOfficialModel ? defaultOfficialModel.id : null);
   const [formData, setFormData] = useState({
     curso: defaultOfficialModel ? (defaultOfficialModel.title || defaultOfficialModel.name) : 'NR-35 – TRABALHO EM ALTURA – NÍVEL BÁSICO',
     descricao: defaultOfficialModel ? defaultOfficialModel.description : 'Projeto de treinamento com carga horária de 8 horas, desenvolvido em conformidade com a Norma Regulamentadora nº 35 (NR-35) e requisitos técnicos aplicáveis.',
@@ -1434,7 +1435,8 @@ const TrainingCertificatesPage = () => {
 
     // Atualiza o formulário do certificado com todos os dados da turma
     const nextCourseName = turma.course_name || turma.name;
-    const matchedPreset = allCoursePresets.find((p) => {
+    const normalizedTurmaContent = String(turma.content || '').trim().toLowerCase();
+    const titleMatches = allCoursePresets.filter((p) => {
       const target = String(nextCourseName || '').trim().toLowerCase();
       if (!target) return false;
       return (
@@ -1442,6 +1444,10 @@ const TrainingCertificatesPage = () => {
         String(p.title || '').trim().toLowerCase() === target
       );
     });
+    const matchedPreset =
+      (normalizedTurmaContent && titleMatches.find((p) => String(p.content || '').trim().toLowerCase() === normalizedTurmaContent)) ||
+      titleMatches[0];
+    setSelectedPresetId(matchedPreset?.id || null);
 
     setFormData(prev => {
       const nextDuration = turma.duration || prev.duracao;
@@ -1543,6 +1549,7 @@ const TrainingCertificatesPage = () => {
 
   // Aplica um modelo oficial inteligente de curso
   const applyPreset = (preset) => {
+    setSelectedPresetId(preset.id || null);
     setFormData(prev => {
       const nextDuration = preset.duration || preset.duracao || prev.duracao;
       const baseDescription =
@@ -1593,6 +1600,9 @@ const TrainingCertificatesPage = () => {
   // ----------------------------------------------------
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'curso') {
+      setSelectedPresetId(null);
+    }
     setFormData(prev => {
       if (name === 'duracao') {
         return {
@@ -1902,6 +1912,7 @@ const TrainingCertificatesPage = () => {
 
       if (createCourseTarget === 'generator') {
         setIsCustomCourse(false);
+        setSelectedPresetId(null);
         setFormData(prev => ({
           ...prev,
           curso: courseToSave.name,
@@ -2000,10 +2011,12 @@ const TrainingCertificatesPage = () => {
   );
 
   // Dados derivados para o layout do gerador
-  const selectedPreset = allCoursePresets.find(p =>
-    p.name?.trim().toLowerCase() === formData.curso?.trim().toLowerCase() ||
-    p.title?.trim().toLowerCase() === formData.curso?.trim().toLowerCase()
-  );
+  const selectedPreset =
+    (selectedPresetId && allCoursePresets.find(p => p.id === selectedPresetId)) ||
+    allCoursePresets.find(p =>
+      p.name?.trim().toLowerCase() === formData.curso?.trim().toLowerCase() ||
+      p.title?.trim().toLowerCase() === formData.curso?.trim().toLowerCase()
+    );
   const activeTechLead = (formData.tech_lead && (formData.tech_lead.name?.trim() || formData.tech_lead.role?.trim() || formData.tech_lead.registration?.trim()))
     ? formData.tech_lead
     : null;
@@ -2283,6 +2296,7 @@ const TrainingCertificatesPage = () => {
                         return;
                       }
                       if (val === 'custom') {
+                        setSelectedPresetId(null);
                         setIsCustomCourse(true);
                       } else {
                         const found = allCoursePresets.find(p => p.id === val);
