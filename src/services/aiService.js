@@ -1,10 +1,14 @@
-import { executeDBAction, getAgendaData, searchPersonRecords } from './dbAgent.js';
+import { executeBulkInsert, executeDBAction, getAgendaData, isIpaLinkContext, searchPersonRecords } from './dbAgent.js';
 
 /**
- * Constrói o System Prompt com contexto temporal preciso (data de hoje, dia da semana, mês, ano)
- * e diretrizes rígidas de fidelidade, precisão e listagem completa sem omissões.
+ * Constrói o System Prompt com contexto temporal preciso (data de hoje, dia da semana, mês, ano),
+ * permissões do vínculo ativo do usuário e diretrizes rígidas de fidelidade e precisão.
  */
-export const getSystemPrompt = () => {
+export const getSystemPrompt = (userContext = null) => {
+  const isIpa = isIpaLinkContext(userContext);
+  const activeSectorLabel = userContext?.sector
+    ? `${userContext.sector}${userContext.role ? ` (${userContext.role})` : ''}`
+    : 'Não identificado';
   const now = new Date();
   const dayNames = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
   const monthNames = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -61,7 +65,22 @@ Use SEMPRE esta data como ponto de partida para interpretar "hoje", "amanhã", "
 3. **Consultas ou Alterações Gerais no Banco de Dados**:
    - USE \`database_operation\` para consultar ou alterar \`groups\`, \`companies\`, \`trainings\`, \`contracts\`, \`deliverables\`, \`ipa_campaigns\`, \`ipa_partners\`, \`training_classes\`, \`training_enrollments\`, \`profiles\`, \`inventory\`, \`convocations\`, \`group_contacts\`, \`cat_records\`.
    - NUNCA exiba UUIDs internos para o usuário; exiba sempre os nomes legíveis (\`company_name\`, \`responsible_name\`).
-   - Ao criar empresa com erro de CNPJ duplicado, faça select em \`companies\` pelo CNPJ para recuperar o registro existente.`;
+   - Ao criar empresa com erro de CNPJ duplicado, faça select em \`companies\` pelo CNPJ para recuperar o registro existente.
+   - **Campos exatos de \`ipa_campaigns\` (Painel IPA / Unidade Móvel / Ações / Palestras)**: \`company\` (empresa cliente), \`location\` (polo / cidade / endereço), \`date\` (YYYY-MM-DD — aceita qualquer data passada ou futura, incluindo 2026, 2027, 2028+), \`eventType\` (\`'campanha'\` | \`'acao'\` | \`'palestra'\`), \`expectedCount\` (vidas previstas), \`attendedCount\`, \`returnedAsos\`, \`kitReady\` (boolean), \`scanned\` (boolean), \`insertedSOC\` (boolean), \`notes\`.
+   - **Campos exatos de \`ipa_partners\` (Clínicas Parceiras IPA)**: \`client\` (empresa), \`partnerClinic\` (clínica parceira), \`state\` (UF/cidade), \`date\` (YYYY-MM-DD), \`value\` (número), \`invoiceStatus\` (\`'pendente'\` | \`'faturado'\` | \`'enviado'\`), \`invoiceRef\`, \`paid\` (boolean), \`examsReceived\` (boolean), \`notes\`.
+   - **NÃO existe bloqueio de datas futuras (2027, 2028 ou qualquer ano) no banco de dados.** NUNCA invente travas ou restrições inexistentes do Supabase ou da API. Se uma inserção retornar erro, informe exatamente o motivo retornado pela ferramenta.
+
+🔐 VÍNCULO ATIVO DO USUÁRIO E CADASTRO EM MASSA:
+- Vínculo ativo atual: **${activeSectorLabel}**.
+${isIpa
+  ? `- **CADASTRO EM MASSA LIBERADO (Vínculo IPA)**: Você TEM permissão total para cadastrar múltiplos registros em lote usando a ferramenta \`bulk_database_insert\` (até 500 registros por chamada, para qualquer mês/ano, incluindo 2027+). Quando o usuário pedir para cadastrar vários eventos, campanhas, polos, parceiros ou itens de um documento/planilha/lista, envie TODOS os registros diretamente via \`bulk_database_insert\` em vez de inserir um por um ou simular pausas.`
+  : `- **CADASTRO EM MASSA RESTRITO AO VÍNCULO IPA**: O usuário atual NÃO está no vínculo IPA. É PROIBIDO fazer cadastros em massa (inserir vários registros de uma só vez ou em sequência para atender um pedido em lote). Se o usuário solicitar cadastro em massa, informe de forma clara e objetiva que o cadastro em massa pela EcoIA é exclusivo do **vínculo IPA** (ele pode trocar pelo botão *"Alterar vínculo"* no menu lateral) e que no vínculo atual apenas cadastros individuais (1 por solicitação) são permitidos.`}
+
+📎 LEITURA E ANÁLISE DE DOCUMENTOS ANEXADOS:
+- Você CONSEGUE ler diretamente documentos anexados pelo usuário: **PDF (inclusive digitalizados/escaneados)**, **Word (.docx)**, **Excel/Planilhas (.xlsx, .xls, .ods, .csv)**, **PowerPoint (.pptx)**, **arquivos de texto (.txt, .md, .json, .xml, .html)** e **imagens (.png, .jpg, .webp)**.
+- Quando houver documento anexado na mensagem (seja por texto extraído ou arquivo/imagem multimodal), leia **TODO** o conteúdo recebido com máxima atenção antes de responder.
+- Extraia com fidelidade absoluta: nomes, CPFs, CNPJs, datas, prazos, validades, cargos, exames, cláusulas, valores, listas de colaboradores e observações — nunca invente dados que não constem no documento.
+- Se o usuário pedir para conferir, cruzar ou cadastrar informações do documento no sistema (ex.: empresas, campanhas IPA, parceiros, treinamentos, entregáveis, contratos), utilize as ferramentas do banco de dados respeitando a regra do vínculo ativo.`;
 };
 
 /**
@@ -107,16 +126,20 @@ export const getApiCredentials = () => {
   return { key: null, provider: null };
 };
 
-const runToolByName = async (fnName, fnArgs = {}) => {
+const runToolByName = async (fnName, fnArgs = {}, userContext = null) => {
   if (fnName === 'get_agenda') {
     return await getAgendaData(fnArgs || {});
   }
   if (fnName === 'search_person_records') {
     return await searchPersonRecords(fnArgs || {});
   }
+  if (fnName === 'bulk_database_insert') {
+    const { table, records } = fnArgs || {};
+    return await executeBulkInsert(table, records, userContext);
+  }
   if (fnName === 'database_operation') {
     const { table, action, data: dbData, filters } = fnArgs || {};
-    return await executeDBAction(table, action, dbData, filters);
+    return await executeDBAction(table, action, dbData, filters, userContext);
   }
   return { error: `Função desconhecida: ${fnName}` };
 };
@@ -372,7 +395,7 @@ const normalizeTextSimple = (str = '') =>
     .replace(/\s+/g, ' ')
     .trim();
 
-export const sendMessageToAI = async (messagesHistory) => {
+export const sendMessageToAI = async (messagesHistory, userContext = null) => {
   const { key, provider } = getApiCredentials();
 
   if (!key) {
@@ -380,9 +403,9 @@ export const sendMessageToAI = async (messagesHistory) => {
   }
 
   if (provider === 'openai') {
-    return await callOpenAI(key, messagesHistory);
+    return await callOpenAI(key, messagesHistory, userContext);
   } else {
-    return await callGemini(key, messagesHistory);
+    return await callGemini(key, messagesHistory, userContext);
   }
 };
 
@@ -475,17 +498,71 @@ const openAITools = [
   }
 ];
 
-const callOpenAI = async (apiKey, messagesHistory) => {
-  const systemPrompt = getSystemPrompt();
+const openAIBulkInsertTool = {
+  type: "function",
+  function: {
+    name: "bulk_database_insert",
+    description: "EXCLUSIVO DO VÍNCULO IPA: Cadastra múltiplos registros em massa de uma só vez (até 500 registros por chamada, aceitando qualquer data passada ou futura como 2026, 2027, 2028). Ideal para cadastrar cronogramas completos de campanhas IPA (ipa_campaigns), clínicas parceiras (ipa_partners) ou agendamentos (trainings).",
+    parameters: {
+      type: "object",
+      properties: {
+        table: {
+          type: "string",
+          enum: [
+            "ipa_campaigns", "ipa_partners", "trainings", "companies",
+            "groups", "contracts", "deliverables", "inventory", "convocations", "group_contacts"
+          ],
+          description: "Tabela de destino para cadastro em massa (mais comuns no IPA: 'ipa_campaigns' e 'ipa_partners')"
+        },
+        records: {
+          type: "array",
+          description: "Lista de registros a cadastrar. Para ipa_campaigns: [{ company, location, date (YYYY-MM-DD), eventType ('campanha'|'acao'|'palestra'), expectedCount, kitReady, notes }]. Para ipa_partners: [{ client, partnerClinic, state, date (YYYY-MM-DD), value, invoiceStatus, notes }].",
+          items: {
+            type: "object"
+          }
+        }
+      },
+      required: ["table", "records"]
+    }
+  }
+};
+
+const getOpenAIToolsForContext = (isIpa) => (isIpa ? [...openAITools, openAIBulkInsertTool] : openAITools);
+
+const BULK_RESTRICTED_ERROR = {
+  success: false,
+  error: 'O cadastro em massa pela EcoIA é permitido apenas no vínculo IPA. Altere o vínculo para IPA no menu lateral ou realize cadastros individuais (1 por vez).'
+};
+
+const callOpenAI = async (apiKey, messagesHistory, userContext = null) => {
+  const isIpa = isIpaLinkContext(userContext);
+  const activeTools = getOpenAIToolsForContext(isIpa);
+  const systemPrompt = getSystemPrompt(userContext);
   const lastUserPrompt = [...messagesHistory].reverse().find((m) => m.role === 'user')?.text || '';
   const collectedDatasets = [];
+  let singleInsertsExecuted = 0;
 
   let formattedMessages = [
     { role: 'system', content: systemPrompt },
-    ...messagesHistory.map(m => ({
-      role: m.role,
-      content: m.text
-    }))
+    ...messagesHistory.map(m => {
+      const hasImages = m.role === 'user' && Array.isArray(m.openAIImages) && m.openAIImages.length > 0;
+      if (hasImages) {
+        return {
+          role: m.role,
+          content: [
+            { type: 'text', text: m.text || 'Analise os documentos anexados.' },
+            ...m.openAIImages.map((imgUrl) => ({
+              type: 'image_url',
+              image_url: { url: imgUrl }
+            }))
+          ]
+        };
+      }
+      return {
+        role: m.role,
+        content: m.text
+      };
+    })
   ];
 
   let maxTurns = 15;
@@ -502,7 +579,7 @@ const callOpenAI = async (apiKey, messagesHistory) => {
       body: JSON.stringify({
         model: 'gpt-4o-mini',
         messages: formattedMessages,
-        tools: openAITools,
+        tools: activeTools,
         temperature: 0.1,
         max_tokens: 16384
       })
@@ -524,24 +601,43 @@ const callOpenAI = async (apiKey, messagesHistory) => {
     if (message.tool_calls && message.tool_calls.length > 0) {
       formattedMessages.push(message);
 
+      const parsedToolCalls = message.tool_calls.map((toolCall) => {
+        let fnArgs = {};
+        try {
+          fnArgs = JSON.parse(toolCall.function.arguments || '{}');
+        } catch {
+          fnArgs = {};
+        }
+        return { id: toolCall.id, fnName: toolCall.function.name, fnArgs };
+      });
+
+      const insertCallsInBatch = parsedToolCalls.filter(
+        (tc) => tc.fnName === 'database_operation' && tc.fnArgs?.action === 'insert'
+      );
+      const blockNonIpaBulk = !isIpa && (insertCallsInBatch.length > 1 || (insertCallsInBatch.length > 0 && singleInsertsExecuted >= 1));
+
       const toolResults = await Promise.all(
-        message.tool_calls.map(async (toolCall) => {
-          const fnName = toolCall.function.name;
-          let fnArgs = {};
-          try {
-            fnArgs = JSON.parse(toolCall.function.arguments || '{}');
-          } catch {
-            fnArgs = {};
+        parsedToolCalls.map(async (tc) => {
+          const isSingleInsert = tc.fnName === 'database_operation' && tc.fnArgs?.action === 'insert';
+          if (blockNonIpaBulk && isSingleInsert) {
+            return {
+              role: 'tool',
+              tool_call_id: tc.id,
+              content: JSON.stringify(BULK_RESTRICTED_ERROR)
+            };
           }
 
-          const result = await runToolByName(fnName, fnArgs);
-          if (isReadToolCall(fnName, fnArgs) && result?.success) {
+          const result = await runToolByName(tc.fnName, tc.fnArgs, userContext);
+          if (isSingleInsert && result?.success) {
+            singleInsertsExecuted += 1;
+          }
+          if (isReadToolCall(tc.fnName, tc.fnArgs) && result?.success) {
             collectedDatasets.push(result);
           }
 
           return {
             role: 'tool',
-            tool_call_id: toolCall.id,
+            tool_call_id: tc.id,
             content: JSON.stringify(result)
           };
         })
@@ -663,7 +759,41 @@ const geminiTools = [
   }
 ];
 
-const fetchGeminiGenerateContent = async ({ apiKey, model, systemPrompt, contents, includeTools = true }) => {
+const geminiBulkInsertDeclaration = {
+  name: "bulk_database_insert",
+  description: "EXCLUSIVO DO VÍNCULO IPA: Cadastra múltiplos registros em massa de uma só vez (até 500 registros por chamada, aceitando qualquer data passada ou futura como 2026, 2027, 2028). Use para cadastrar cronogramas completos de campanhas IPA (ipa_campaigns), clínicas parceiras (ipa_partners) ou agendamentos (trainings).",
+  parameters: {
+    type: "OBJECT",
+    properties: {
+      table: {
+        type: "STRING",
+        description: "Tabela de destino: 'ipa_campaigns', 'ipa_partners', 'trainings', 'companies', 'groups', 'contracts', 'deliverables', 'inventory', 'convocations' ou 'group_contacts'"
+      },
+      records: {
+        type: "ARRAY",
+        description: "Lista de registros. Para ipa_campaigns: objetos com company, location, date (YYYY-MM-DD), eventType ('campanha'|'acao'|'palestra'), expectedCount, kitReady, notes. Para ipa_partners: client, partnerClinic, state, date (YYYY-MM-DD), value, invoiceStatus, notes.",
+        items: {
+          type: "OBJECT"
+        }
+      }
+    },
+    required: ["table", "records"]
+  }
+};
+
+const getGeminiToolsForContext = (isIpa) => {
+  if (!isIpa) return geminiTools;
+  return [
+    {
+      functionDeclarations: [
+        ...geminiTools[0].functionDeclarations,
+        geminiBulkInsertDeclaration
+      ]
+    }
+  ];
+};
+
+const fetchGeminiGenerateContent = async ({ apiKey, model, systemPrompt, contents, includeTools = true, tools = geminiTools }) => {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
   const body = {
     systemInstruction: {
@@ -677,7 +807,7 @@ const fetchGeminiGenerateContent = async ({ apiKey, model, systemPrompt, content
     }
   };
   if (includeTools) {
-    body.tools = geminiTools;
+    body.tools = tools;
   }
 
   let response;
@@ -707,17 +837,26 @@ const fetchGeminiGenerateContent = async ({ apiKey, model, systemPrompt, content
   return response;
 };
 
-const callGemini = async (apiKey, messagesHistory) => {
-  const systemPrompt = getSystemPrompt();
+const callGemini = async (apiKey, messagesHistory, userContext = null) => {
+  const isIpa = isIpaLinkContext(userContext);
+  const activeTools = getGeminiToolsForContext(isIpa);
+  const systemPrompt = getSystemPrompt(userContext);
   const lastUserPrompt = [...messagesHistory].reverse().find((m) => m.role === 'user')?.text || '';
   const collectedDatasets = [];
+  let singleInsertsExecuted = 0;
 
-  let contents = messagesHistory.map(m => ({
-    role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: m.text }]
-  }));
+  let contents = messagesHistory.map(m => {
+    const parts = [{ text: m.text || 'Analise o documento anexado.' }];
+    if (m.role !== 'assistant' && Array.isArray(m.geminiParts) && m.geminiParts.length > 0) {
+      parts.push(...m.geminiParts);
+    }
+    return {
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts
+    };
+  });
 
-  // Prioriza Gemini 2.5 Flash (65.536 tokens de saída e melhor aderência a tabelas completas)
+  // Prioriza Gemini 2.5 Flash (65.536 tokens de saída, leitura nativa de PDF/imagem e melhor aderência a tabelas completas)
   const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
 
   let activeModelIndex = 0;
@@ -732,11 +871,15 @@ const callGemini = async (apiKey, messagesHistory) => {
       model: currentModel,
       systemPrompt,
       contents,
-      includeTools: true
+      includeTools: true,
+      tools: activeTools
     });
 
-    if (response.status === 404 && activeModelIndex < candidateModels.length - 1) {
-      console.warn(`[EcoIA] Modelo ${currentModel} retornou 404. Alternando para ${candidateModels[activeModelIndex + 1]}...`);
+    if (
+      (response.status === 404 || response.status === 503 || response.status === 429) &&
+      activeModelIndex < candidateModels.length - 1
+    ) {
+      console.warn(`[EcoIA] Modelo ${currentModel} retornou ${response.status}. Alternando para ${candidateModels[activeModelIndex + 1]}...`);
       activeModelIndex++;
       maxTurns++;
       continue;
@@ -765,10 +908,29 @@ const callGemini = async (apiKey, messagesHistory) => {
         parts: parts
       });
 
+      const insertCallsInBatch = functionCallParts.filter(
+        (fcPart) => fcPart.functionCall?.name === 'database_operation' && fcPart.functionCall?.args?.action === 'insert'
+      );
+      const blockNonIpaBulk = !isIpa && (insertCallsInBatch.length > 1 || (insertCallsInBatch.length > 0 && singleInsertsExecuted >= 1));
+
       const functionResponseParts = await Promise.all(
         functionCallParts.map(async (fcPart) => {
           const { name, args } = fcPart.functionCall;
-          const result = await runToolByName(name, args || {});
+          const isSingleInsert = name === 'database_operation' && args?.action === 'insert';
+
+          if (blockNonIpaBulk && isSingleInsert) {
+            return {
+              functionResponse: {
+                name: name,
+                response: { name: name, content: BULK_RESTRICTED_ERROR }
+              }
+            };
+          }
+
+          const result = await runToolByName(name, args || {}, userContext);
+          if (isSingleInsert && result?.success) {
+            singleInsertsExecuted += 1;
+          }
           if (isReadToolCall(name, args || {}) && result?.success) {
             collectedDatasets.push(result);
           }

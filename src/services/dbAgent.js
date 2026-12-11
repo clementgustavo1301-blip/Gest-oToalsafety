@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import { createSafeError, sanitizeErrorMessage } from '../utils/errorPolicy';
 import { invalidateStorageCache, parseContactData, resolveCompaniesWithHeritage } from './storageService';
 import { getActivityTypeMeta, resolveActivityType, stripActivityTypeTag } from '../utils/activityTypes';
+import { resolveCoordinates } from '../utils/geocodeHelper';
 
 const DAY_NAMES = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
 
@@ -13,8 +14,190 @@ const ALLOWED_READ_TABLES = new Set([
 
 const ALLOWED_WRITE_TABLES = new Set([
   'companies', 'groups', 'contracts', 'deliverables', 'trainings',
-  'inventory', 'convocations', 'group_contacts', 'ipa_campaigns'
+  'inventory', 'convocations', 'group_contacts', 'ipa_campaigns', 'ipa_partners'
 ]);
+
+const MAX_BULK_INSERT_RECORDS = 500;
+const BULK_INSERT_BATCH_SIZE = 50;
+
+export const isIpaLinkContext = (userContext) => {
+  if (!userContext || typeof userContext !== 'object') return false;
+  const isIpaSector = String(userContext.sector || '').trim().toUpperCase() === 'IPA';
+  const statusOk = !userContext.status || String(userContext.status).trim().toLowerCase() === 'approved';
+  return isIpaSector && statusOk;
+};
+
+const normalizeIsoDate = (raw) => {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+    return str.slice(0, 10);
+  }
+  const brMatch = str.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  if (brMatch) {
+    const [, dd, mm, yyyy] = brMatch;
+    return `${yyyy}-${pad2(Number(mm))}-${pad2(Number(dd))}`;
+  }
+  return '';
+};
+
+const toSafeBool = (val, fallback = false) => {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'string') {
+    const norm = normalizeSearchText(val);
+    if (['sim', 'true', '1', 'yes', 'ok', 'pronto', 'pago'].includes(norm)) return true;
+    if (['nao', 'false', '0', 'no', 'pendente'].includes(norm)) return false;
+  }
+  return fallback;
+};
+
+const toSafeInt = (val, fallback = 0) => {
+  if (val === null || val === undefined || val === '') return fallback;
+  const num = parseInt(String(val).replace(/[^\d-]/g, ''), 10);
+  return Number.isFinite(num) && num >= 0 ? num : fallback;
+};
+
+const toSafeNumber = (val, fallback = 0) => {
+  if (val === null || val === undefined || val === '') return fallback;
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  const cleaned = String(val).replace(/R\$/gi, '').replace(/\./g, '').replace(',', '.').trim();
+  const num = parseFloat(cleaned);
+  return Number.isFinite(num) ? num : fallback;
+};
+
+const normalizeIpaEventType = (raw) => {
+  const norm = normalizeSearchText(raw || '');
+  if (!norm || norm.includes('campanha') || norm.includes('movel') || norm.includes('unidade')) return 'campanha';
+  if (norm.includes('palestra') || norm.includes('sipat') || norm.includes('treinamento')) return 'palestra';
+  if (norm.includes('acao') || norm.includes('empresa') || norm.includes('in loco')) return 'acao';
+  return 'campanha';
+};
+
+const normalizeIpaCampaignRecord = (raw = {}, indexLabel = '') => {
+  const company = String(
+    raw.company ?? raw.company_name ?? raw.empresa ?? raw.client ?? raw.cliente ?? raw.title ?? ''
+  ).trim();
+  const location = String(
+    raw.location ?? raw.polo ?? raw.local ?? raw.cidade ?? raw.city ?? raw.endereco ?? raw.address ?? ''
+  ).trim();
+  const date = normalizeIsoDate(raw.date ?? raw.data ?? raw.start_date ?? raw.event_date);
+
+  if (!company) {
+    throw createSafeError(`${indexLabel}Campo obrigatório ausente: empresa (company).`);
+  }
+  if (!location) {
+    throw createSafeError(`${indexLabel}Campo obrigatório ausente: local/polo (location) para "${company}".`);
+  }
+  if (!date) {
+    throw createSafeError(`${indexLabel}Data inválida ou ausente para "${company}". Use o formato AAAA-MM-DD ou DD/MM/AAAA.`);
+  }
+
+  const eventType = normalizeIpaEventType(raw.eventType ?? raw.event_type ?? raw.tipo ?? raw.type);
+  const rawLat = typeof raw.lat === 'number' ? raw.lat : (raw.lat ? Number(raw.lat) : undefined);
+  const rawLng = typeof raw.lng === 'number' ? raw.lng : (raw.lng ? Number(raw.lng) : undefined);
+  const coords = resolveCoordinates(location, Number.isFinite(rawLat) ? rawLat : null, Number.isFinite(rawLng) ? rawLng : null);
+
+  const record = {
+    company,
+    location,
+    date,
+    eventType,
+    kitReady: toSafeBool(raw.kitReady ?? raw.kit_ready, false),
+    expectedCount: toSafeInt(raw.expectedCount ?? raw.expected_count ?? raw.vidas_previstas ?? raw.participants ?? raw.vidas, 0),
+    attendedCount: toSafeInt(raw.attendedCount ?? raw.attended_count ?? raw.atendidos, 0),
+    returnedAsos: toSafeInt(raw.returnedAsos ?? raw.returned_asos ?? raw.asos_retornados, 0),
+    scanned: toSafeBool(raw.scanned ?? raw.escaneado, false),
+    insertedSOC: toSafeBool(raw.insertedSOC ?? raw.inserted_soc ?? raw.soc, false),
+    notes: String(raw.notes ?? raw.observacoes ?? raw.obs ?? raw.description ?? '').trim()
+  };
+
+  if (coords && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
+    record.lat = coords[0];
+    record.lng = coords[1];
+  }
+
+  return record;
+};
+
+const normalizeIpaPartnerRecord = (raw = {}, indexLabel = '') => {
+  const client = String(raw.client ?? raw.company ?? raw.company_name ?? raw.empresa ?? raw.cliente ?? '').trim();
+  const partnerClinic = String(raw.partnerClinic ?? raw.partner_clinic ?? raw.clinica ?? raw.parceiro ?? '').trim();
+  const state = String(raw.state ?? raw.uf ?? raw.estado ?? raw.location ?? '').trim();
+  const date = normalizeIsoDate(raw.date ?? raw.data);
+
+  if (!client) {
+    throw createSafeError(`${indexLabel}Campo obrigatório ausente: empresa cliente (client).`);
+  }
+  if (!partnerClinic) {
+    throw createSafeError(`${indexLabel}Campo obrigatório ausente: clínica parceira (partnerClinic) para "${client}".`);
+  }
+  if (!date) {
+    throw createSafeError(`${indexLabel}Data inválida ou ausente para "${client}". Use o formato AAAA-MM-DD ou DD/MM/AAAA.`);
+  }
+
+  const rawInvStatus = normalizeSearchText(raw.invoiceStatus ?? raw.invoice_status ?? 'pendente');
+  const invoiceStatus = rawInvStatus.includes('envi')
+    ? 'enviado'
+    : rawInvStatus.includes('fatur')
+      ? 'faturado'
+      : 'pendente';
+
+  const record = {
+    client,
+    partnerClinic,
+    state: state || 'RN',
+    date,
+    value: toSafeNumber(raw.value ?? raw.valor, 0),
+    invoiceStatus,
+    invoiceRef: String(raw.invoiceRef ?? raw.invoice_ref ?? raw.nf ?? '').trim(),
+    paid: toSafeBool(raw.paid ?? raw.pago, false),
+    examsReceived: toSafeBool(raw.examsReceived ?? raw.exams_received ?? raw.exames_recebidos, false),
+    notes: String(raw.notes ?? raw.observacoes ?? raw.obs ?? raw.description ?? '').trim()
+  };
+
+  const rawLat = typeof raw.lat === 'number' ? raw.lat : (raw.lat ? Number(raw.lat) : undefined);
+  const rawLng = typeof raw.lng === 'number' ? raw.lng : (raw.lng ? Number(raw.lng) : undefined);
+  const coords = resolveCoordinates(state, Number.isFinite(rawLat) ? rawLat : null, Number.isFinite(rawLng) ? rawLng : null);
+  if (coords && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
+    record.lat = coords[0];
+    record.lng = coords[1];
+  }
+
+  return record;
+};
+
+const normalizeTrainingInsertRecord = (raw = {}, companiesList = [], profilesList = []) => {
+  const insertData = { ...raw };
+
+  if (insertData.date || insertData.data) {
+    const normalized = normalizeIsoDate(insertData.date ?? insertData.data);
+    if (normalized) insertData.date = normalized;
+    delete insertData.data;
+  }
+
+  if (!insertData.company_id && insertData.company_name) {
+    const matchedComp = companiesList.find((c) => matchesTextTerm(c.name, insertData.company_name));
+    if (matchedComp) {
+      insertData.company_id = matchedComp.id;
+    } else {
+      insertData.is_external = true;
+      insertData.external_company_name = insertData.company_name;
+    }
+    delete insertData.company_name;
+  }
+
+  if (!insertData.responsible_id && insertData.responsible_name) {
+    const matchedProf = profilesList.find((p) => matchesTextTerm(p.name, insertData.responsible_name));
+    if (matchedProf) {
+      insertData.responsible_id = matchedProf.id;
+    } else if (!insertData.instructor) {
+      insertData.instructor = insertData.responsible_name;
+    }
+    delete insertData.responsible_name;
+  }
+
+  return insertData;
+};
 
 const PAGE_SIZE = 1000;
 const MAX_FETCH_ROWS = 5000;
@@ -679,9 +862,95 @@ export const searchPersonRecords = async ({
 };
 
 /**
+ * Cadastro em massa de registros via EcoIA.
+ * RESTRITO EXCLUSIVAMENTE ao vínculo IPA (activeLink.sector === 'IPA').
+ */
+export const executeBulkInsert = async (table, records = [], userContext = null) => {
+  try {
+    if (!isIpaLinkContext(userContext)) {
+      throw createSafeError(
+        'O cadastro em massa pela EcoIA é permitido apenas no vínculo IPA. Altere o vínculo para IPA no menu lateral ou faça cadastros individuais.'
+      );
+    }
+
+    if (!ALLOWED_WRITE_TABLES.has(table)) {
+      throw createSafeError('Operação de escrita não permitida para esta tabela.');
+    }
+
+    if (!Array.isArray(records) || records.length === 0) {
+      throw createSafeError('Nenhum registro informado para cadastro em massa.');
+    }
+
+    if (records.length > MAX_BULK_INSERT_RECORDS) {
+      throw createSafeError(
+        `Limite máximo de ${MAX_BULK_INSERT_RECORDS} registros por operação em massa (recebidos: ${records.length}). Divida em lotes menores.`
+      );
+    }
+
+    let companiesList = [];
+    let profilesList = [];
+    if (table === 'trainings') {
+      const [compsRes, profsRes] = await Promise.all([
+        supabase.from('companies').select('id, name'),
+        supabase.from('profiles').select('id, name')
+      ]);
+      companiesList = compsRes.data || [];
+      profilesList = profsRes.data || [];
+    }
+
+    const preparedRows = records.map((row, idx) => {
+      const label = `Item #${idx + 1}: `;
+      if (!row || typeof row !== 'object') {
+        throw createSafeError(`${label}Registro inválido.`);
+      }
+      if (table === 'ipa_campaigns') {
+        return normalizeIpaCampaignRecord(row, label);
+      }
+      if (table === 'ipa_partners') {
+        return normalizeIpaPartnerRecord(row, label);
+      }
+      if (table === 'trainings') {
+        return normalizeTrainingInsertRecord(row, companiesList, profilesList);
+      }
+      return { ...row };
+    });
+
+    const insertedAll = [];
+    for (let offset = 0; offset < preparedRows.length; offset += BULK_INSERT_BATCH_SIZE) {
+      const batch = preparedRows.slice(offset, offset + BULK_INSERT_BATCH_SIZE);
+      const response = await supabase.from(table).insert(batch).select();
+      if (response.error) {
+        console.error(`[EcoIA Bulk Insert] Erro no lote ${offset + 1}-${offset + batch.length} (${table}):`, response.error);
+        throw createSafeError(
+          `Não foi possível gravar o lote ${offset + 1} a ${offset + batch.length} em ${table}. Verifique os campos obrigatórios e tente novamente.`
+        );
+      }
+      if (Array.isArray(response.data)) {
+        insertedAll.push(...response.data);
+      }
+    }
+
+    invalidateStorageCache();
+
+    return {
+      success: true,
+      table,
+      message: `${insertedAll.length} registro(s) cadastrado(s) em massa com sucesso na tabela ${table}.`,
+      count: insertedAll.length,
+      data: insertedAll
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: sanitizeErrorMessage(error, 'Não foi possível concluir o cadastro em massa.')
+    };
+  }
+};
+
+/**
  * Função executada pela IA para consultar ou alterar o banco de dados Supabase.
  */
-export const executeDBAction = async (table, action, data = null, filters = null) => {
+export const executeDBAction = async (table, action, data = null, filters = null, userContext = null) => {
   try {
     const isWriteAction = action === 'insert' || action === 'update' || action === 'delete';
     if (isWriteAction) {
@@ -900,34 +1169,36 @@ export const executeDBAction = async (table, action, data = null, filters = null
       }
 
       case 'insert': {
-        if (!data) throw new Error('Dados não fornecidos para inserção.');
+        if (!data) throw createSafeError('Dados não fornecidos para inserção.');
 
-        const insertData = { ...data };
-        if (table === 'trainings' && !insertData.company_id && insertData.company_name) {
-          const { data: comps } = await supabase.from('companies').select('id, name');
-          const matchedComp = (comps || []).find((c) => matchesTextTerm(c.name, insertData.company_name));
-          if (matchedComp) {
-            insertData.company_id = matchedComp.id;
-          } else {
-            insertData.is_external = true;
-            insertData.external_company_name = insertData.company_name;
+        if (Array.isArray(data)) {
+          if (data.length > 1) {
+            return await executeBulkInsert(table, data, userContext);
           }
-          delete insertData.company_name;
+          data = data[0];
+          if (!data) throw createSafeError('Dados não fornecidos para inserção.');
         }
 
-        if (table === 'trainings' && !insertData.responsible_id && insertData.responsible_name) {
-          const { data: profs } = await supabase.from('profiles').select('id, name');
-          const matchedProf = (profs || []).find((p) => matchesTextTerm(p.name, insertData.responsible_name));
-          if (matchedProf) {
-            insertData.responsible_id = matchedProf.id;
-          } else if (!insertData.instructor) {
-            insertData.instructor = insertData.responsible_name;
-          }
-          delete insertData.responsible_name;
+        let insertData;
+        if (table === 'ipa_campaigns') {
+          insertData = normalizeIpaCampaignRecord(data);
+        } else if (table === 'ipa_partners') {
+          insertData = normalizeIpaPartnerRecord(data);
+        } else if (table === 'trainings') {
+          const [compsRes, profsRes] = await Promise.all([
+            !data.company_id && data.company_name ? supabase.from('companies').select('id, name') : Promise.resolve({ data: [] }),
+            !data.responsible_id && data.responsible_name ? supabase.from('profiles').select('id, name') : Promise.resolve({ data: [] })
+          ]);
+          insertData = normalizeTrainingInsertRecord(data, compsRes.data || [], profsRes.data || []);
+        } else {
+          insertData = { ...data };
         }
 
         const response = await supabase.from(table).insert(insertData).select();
-        if (response.error) throw createSafeError('Não foi possível concluir a inserção solicitada.');
+        if (response.error) {
+          console.error(`[EcoIA DB Agent] Erro ao inserir em ${table}:`, response.error);
+          throw createSafeError(`Não foi possível concluir a inserção na tabela ${table}. Verifique os campos informados.`);
+        }
         invalidateStorageCache();
 
         return {
@@ -939,9 +1210,9 @@ export const executeDBAction = async (table, action, data = null, filters = null
       }
 
       case 'update': {
-        if (!data) throw new Error('Dados não fornecidos para atualização.');
+        if (!data) throw createSafeError('Dados não fornecidos para atualização.');
         if (!filters || Object.keys(filters).length === 0) {
-          throw new Error('Filtros não fornecidos para atualização (perigo de update sem where).');
+          throw createSafeError('Filtros não fornecidos para atualização (perigo de update sem where).');
         }
 
         const updateData = { ...data };
@@ -952,6 +1223,36 @@ export const executeDBAction = async (table, action, data = null, filters = null
             updateData.company_id = matchedComp.id;
           }
           delete updateData.company_name;
+        }
+        if (table === 'ipa_campaigns') {
+          if (updateData.event_type && !updateData.eventType) {
+            updateData.eventType = normalizeIpaEventType(updateData.event_type);
+            delete updateData.event_type;
+          }
+          if (updateData.expected_count !== undefined && updateData.expectedCount === undefined) {
+            updateData.expectedCount = toSafeInt(updateData.expected_count, 0);
+            delete updateData.expected_count;
+          }
+          if (updateData.attended_count !== undefined && updateData.attendedCount === undefined) {
+            updateData.attendedCount = toSafeInt(updateData.attended_count, 0);
+            delete updateData.attended_count;
+          }
+          if (updateData.returned_asos !== undefined && updateData.returnedAsos === undefined) {
+            updateData.returnedAsos = toSafeInt(updateData.returned_asos, 0);
+            delete updateData.returned_asos;
+          }
+          if (updateData.kit_ready !== undefined && updateData.kitReady === undefined) {
+            updateData.kitReady = toSafeBool(updateData.kit_ready, false);
+            delete updateData.kit_ready;
+          }
+          if (updateData.inserted_soc !== undefined && updateData.insertedSOC === undefined) {
+            updateData.insertedSOC = toSafeBool(updateData.inserted_soc, false);
+            delete updateData.inserted_soc;
+          }
+          if (updateData.date) {
+            const normDate = normalizeIsoDate(updateData.date);
+            if (normDate) updateData.date = normDate;
+          }
         }
 
         let query = supabase.from(table).update(updateData);
