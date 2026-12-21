@@ -800,7 +800,7 @@ const CalendarView = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <h1 style={{ fontSize: '1.35rem', fontWeight: '700', color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.02em' }}>
-              Agenda de Treinamentos
+              Agenda Geral
             </h1>
             <span style={{
               fontSize: '0.75rem', fontWeight: '600', padding: '0.15rem 0.5rem',
