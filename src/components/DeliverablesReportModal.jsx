@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X, FileSpreadsheet, Building2, UserCheck, Users, Download, Check,
-  ListTree, BarChart3, Layers, Calendar, ShieldCheck, FileText
+  ListTree, BarChart3, Layers, Calendar, ShieldCheck, FileText, Stethoscope, RefreshCw
 } from 'lucide-react';
 import { getProfiles, getTrainings, getGroups, getCurrentCompetencia } from '../services/storageService';
+import { fetchSggExamsForReport } from '../services/sggExamsReportService';
 import {
   buildReportRows,
   generateDeliverablesReport,
@@ -73,6 +74,18 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
   const [includeEsocial, setIncludeEsocial] = useState(true);
   const [includeS2240, setIncludeS2240] = useState(true);
   const [includeS2210, setIncludeS2210] = useState(true);
+
+  const [includeSggExams, setIncludeSggExams] = useState(true);
+  const [sggExamsState, setSggExamsState] = useState({
+    scopeKey: '',
+    items: [],
+    warnings: [],
+    loading: false,
+    progress: null,
+    error: '',
+    loaded: false,
+  });
+  const sggAbortRef = useRef(null);
 
   const [includeClientDeliverables, setIncludeClientDeliverables] = useState(true);
 
@@ -297,7 +310,7 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
   };
 
   // ---------- Lógica do Relatório para Empresa ----------
-  const clientReportPayload = useMemo(() => ({
+  const baseClientReportPayload = useMemo(() => ({
     companies,
     groups,
     deliverables,
@@ -320,13 +333,125 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
     includeS2240,
     includeS2210,
     includeDeliverables: includeClientDeliverables,
+    includeSggExams,
   }), [
     companies, groups, deliverables, contracts, trainings, profiles,
     clientGroupId, clientCompanyId, periodMode, selectedMonth, dateFrom, dateTo,
     includeCalendar, includeTrainings, includePericia, includeMonitoramento,
     includeOtherCalendar, onlyCompletedCalendar, includeEsocial, includeS2240,
-    includeS2210, includeClientDeliverables
+    includeS2210, includeClientDeliverables, includeSggExams
   ]);
+
+  const baseClientPreview = useMemo(
+    () => filterClientReportData(baseClientReportPayload),
+    [baseClientReportPayload]
+  );
+
+  const sggScopeKey = useMemo(() => {
+    const ids = baseClientPreview.targetCompanies.map((c) => c.id).join(',');
+    return `${ids}|${baseClientPreview.rangeStart}|${baseClientPreview.rangeEnd}`;
+  }, [baseClientPreview.targetCompanies, baseClientPreview.rangeStart, baseClientPreview.rangeEnd]);
+
+  const isSggSynced = sggExamsState.loaded && sggExamsState.scopeKey === sggScopeKey;
+  const isSggLoadingCurrent = sggExamsState.loading && sggExamsState.scopeKey === sggScopeKey;
+  const sggErrorCurrent = sggExamsState.scopeKey === sggScopeKey ? sggExamsState.error : '';
+  const activeSggExamsItems = isSggSynced ? sggExamsState.items : [];
+
+  const loadSggExams = useCallback(async (forceRefresh = false) => {
+    if (baseClientPreview.targetCompanies.length === 0 || baseClientPreview.competencias.length === 0) {
+      return [];
+    }
+    if (sggAbortRef.current) {
+      sggAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    sggAbortRef.current = controller;
+    const currentKey = sggScopeKey;
+
+    setSggExamsState((prev) => ({
+      ...prev,
+      scopeKey: currentKey,
+      loading: true,
+      error: '',
+      progress: { done: 0, total: baseClientPreview.targetCompanies.length * baseClientPreview.competencias.length },
+    }));
+
+    try {
+      const res = await fetchSggExamsForReport({
+        companies: baseClientPreview.targetCompanies,
+        competencias: baseClientPreview.competencias,
+        rangeStart: baseClientPreview.rangeStart,
+        rangeEnd: baseClientPreview.rangeEnd,
+        forceRefresh,
+        signal: controller.signal,
+        onProgress: (progress) => {
+          setSggExamsState((prev) => (prev.scopeKey === currentKey ? { ...prev, progress } : prev));
+        },
+      });
+
+      if (controller.signal.aborted) return [];
+      setSggExamsState({
+        scopeKey: currentKey,
+        items: res.items || [],
+        warnings: res.warnings || [],
+        loading: false,
+        progress: null,
+        error: '',
+        loaded: true,
+      });
+      return res.items || [];
+    } catch (err) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return [];
+      setSggExamsState({
+        scopeKey: currentKey,
+        items: [],
+        warnings: [],
+        loading: false,
+        progress: null,
+        error: err?.message || 'Não foi possível consultar a API do SGG.',
+        loaded: false,
+      });
+      return [];
+    }
+  }, [
+    baseClientPreview.targetCompanies,
+    baseClientPreview.competencias,
+    baseClientPreview.rangeStart,
+    baseClientPreview.rangeEnd,
+    sggScopeKey,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (sggAbortRef.current) sggAbortRef.current.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeReportTab !== 'empresa' || !includeSggExams || loadingAuxData) return;
+    if (baseClientPreview.targetCompanies.length === 0) return;
+    if (sggExamsState.scopeKey === sggScopeKey && (sggExamsState.loaded || sggExamsState.loading)) return;
+    // Carrega automaticamente quando há até 10 empresas e até 3 meses; acima disso aguarda clique ou geração
+    if (baseClientPreview.targetCompanies.length <= 10 && baseClientPreview.competencias.length <= 3) {
+      loadSggExams(false);
+    }
+  }, [
+    activeReportTab,
+    includeSggExams,
+    loadingAuxData,
+    baseClientPreview.targetCompanies.length,
+    baseClientPreview.competencias.length,
+    sggScopeKey,
+    sggExamsState.scopeKey,
+    sggExamsState.loaded,
+    sggExamsState.loading,
+    loadSggExams,
+  ]);
+
+  const clientReportPayload = useMemo(() => ({
+    ...baseClientReportPayload,
+    sggExamsItems: activeSggExamsItems,
+  }), [baseClientReportPayload, activeSggExamsItems]);
 
   const clientPreview = useMemo(
     () => filterClientReportData(clientReportPayload),
@@ -335,6 +460,7 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
 
   const hasAnyClientSection =
     includeClientDeliverables ||
+    includeSggExams ||
     (includeCalendar && (includeTrainings || includePericia || includeMonitoramento || includeOtherCalendar)) ||
     (includeEsocial && (includeS2240 || includeS2210));
 
@@ -342,10 +468,15 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
     if (!hasAnyClientSection || clientPreview.targetCompanies.length === 0) return;
     setGeneratingFormat(format);
     try {
+      let finalPayload = clientReportPayload;
+      if (includeSggExams && !isSggSynced) {
+        const fetchedItems = await loadSggExams(false);
+        finalPayload = { ...baseClientReportPayload, sggExamsItems: fetchedItems };
+      }
       if (format === 'pdf') {
-        await generateClientMonthlyReportPdf(clientReportPayload);
+        await generateClientMonthlyReportPdf(finalPayload);
       } else {
-        await generateClientMonthlyReport(clientReportPayload);
+        await generateClientMonthlyReport(finalPayload);
       }
     } catch (err) {
       console.error(`Erro ao gerar relatório para empresa (${format}):`, err);
@@ -856,6 +987,121 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                 )}
               </div>
 
+              {/* Flag Mestre: Exames Realizados via API do SGG */}
+              <div style={{
+                padding: '0.85rem', borderRadius: 'var(--radius-md)',
+                border: `1px solid ${includeSggExams ? '#7c3aed' : 'var(--border)'}`,
+                backgroundColor: includeSggExams ? 'var(--surface)' : 'var(--background)',
+                display: 'flex', flexDirection: 'column', gap: '0.55rem'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', fontWeight: '700', fontSize: '0.85rem', color: 'var(--text-primary)' }}>
+                    <input
+                      type="checkbox"
+                      checked={includeSggExams}
+                      onChange={(e) => setIncludeSggExams(e.target.checked)}
+                      style={{ width: '16px', height: '16px', accentColor: '#7c3aed' }}
+                    />
+                    <Stethoscope size={16} color="#7c3aed" />
+                    Puxar Exames Realizados por data (API SGG)
+                  </label>
+
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#7c3aed' }}>
+                      {isSggLoadingCurrent
+                        ? 'Consultando SGG...'
+                        : isSggSynced
+                          ? `${clientPreview.sggExamsSummary.totalExams} exame(s) em ${clientPreview.sggExamsSummary.daysCount} data(s)`
+                          : 'Pendente de consulta'}
+                    </span>
+                    {includeSggExams && clientPreview.targetCompanies.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => loadSggExams(isSggSynced)}
+                        disabled={isSggLoadingCurrent || isGenerating}
+                        style={{
+                          display: 'inline-flex', alignItems: 'center', gap: '0.3rem',
+                          padding: '0.2rem 0.5rem', borderRadius: 'var(--radius-sm)',
+                          border: '1px solid #c4b5fd', backgroundColor: '#f5f3ff', color: '#6d28d9',
+                          fontSize: '0.7rem', fontWeight: '600', cursor: isSggLoadingCurrent ? 'wait' : 'pointer',
+                          fontFamily: 'inherit',
+                        }}
+                      >
+                        <RefreshCw size={11} />
+                        {isSggSynced ? 'Atualizar' : 'Consultar SGG'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {includeSggExams && (
+                  <div style={{ paddingLeft: '1.35rem', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                    {isSggLoadingCurrent ? (
+                      <span style={{ fontSize: '0.76rem', color: '#6d28d9' }}>
+                        Consultando exames realizados no SGG
+                        {sggExamsState.progress?.total
+                          ? ` (${sggExamsState.progress.done}/${sggExamsState.progress.total}${sggExamsState.progress.companyName ? ` • ${sggExamsState.progress.companyName}` : ''})`
+                          : ''}...
+                      </span>
+                    ) : sggErrorCurrent ? (
+                      <span style={{ fontSize: '0.76rem', color: '#b91c1c' }}>
+                        Erro ao consultar SGG: {sggErrorCurrent}
+                      </span>
+                    ) : isSggSynced ? (
+                      clientPreview.sggExamsDailyRows.length > 0 ? (
+                        <>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                            <strong>{clientPreview.sggExamsSummary.totalExams}</strong> exame(s) realizados (
+                            <strong>{clientPreview.sggExamsSummary.totalClinical}</strong> Clínicos/ASO e{' '}
+                            <strong>{clientPreview.sggExamsSummary.totalComplementary}</strong> complementares) •{' '}
+                            <strong>{clientPreview.sggExamsSummary.totalEmployees}</strong> colaborador(es) atendido(s).
+                          </div>
+                          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            {clientPreview.sggExamsDailyRows.slice(0, 6).map((row) => (
+                              <span
+                                key={`${row.companyId}-${row.dateStr}`}
+                                style={{
+                                  fontSize: '0.71rem', padding: '0.18rem 0.48rem', borderRadius: '999px',
+                                  backgroundColor: '#f5f3ff', border: '1px solid #ddd6fe', color: '#5b21b6',
+                                  fontWeight: '600',
+                                }}
+                              >
+                                {row.dateStr.split('-').reverse().join('/')}: {row.totalExams} exame(s)
+                                {row.clinicalCount > 0 ? ` (${row.clinicalCount} ASO)` : ''}
+                              </span>
+                            ))}
+                            {clientPreview.sggExamsDailyRows.length > 6 && (
+                              <span style={{ fontSize: '0.71rem', color: 'var(--text-secondary)', alignSelf: 'center' }}>
+                                +{clientPreview.sggExamsDailyRows.length - 6} data(s)
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                          Nenhum exame realizado encontrado no SGG para este período.
+                        </span>
+                      )
+                    ) : (
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        Os exames realizados por data ({clientPreview.targetCompanies.length} empresa(s)) serão buscados automaticamente da API do SGG ao clicar em &quot;Consultar SGG&quot; ou ao baixar o PDF/Excel.
+                      </span>
+                    )}
+
+                    {isSggSynced && sggExamsState.warnings.length > 0 && (
+                      <div style={{ fontSize: '0.73rem', color: '#b45309', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: 'var(--radius-sm)', padding: '0.35rem 0.55rem' }}>
+                        {sggExamsState.warnings.slice(0, 2).map((w, idx) => (
+                          <div key={idx}>• {w.companyName}: {w.message}</div>
+                        ))}
+                        {sggExamsState.warnings.length > 2 && (
+                          <div>• +{sggExamsState.warnings.length - 2} aviso(s) adicional(is).</div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Flag Mestre: eSocial da Visão Geral */}
               <div style={{
                 padding: '0.85rem', borderRadius: 'var(--radius-md)',
@@ -946,7 +1192,7 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                 fontSize: '0.8125rem', fontWeight: '500'
               }}>
                 {!hasAnyClientSection ? (
-                  'Selecione pelo menos uma seção (Calendário, eSocial ou Programas e Laudos) para gerar o relatório.'
+                  'Selecione pelo menos uma seção (Calendário, Exames SGG, eSocial ou Programas e Laudos) para gerar o relatório.'
                 ) : clientPreview.targetCompanies.length === 0 ? (
                   'Nenhuma empresa encontrada para o grupo/filtro selecionado.'
                 ) : (
@@ -954,8 +1200,14 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                     Prévia ({clientPreview.periodLabel}
                     {clientPreview.selectedGroupName ? ` • Grupo ${clientPreview.selectedGroupName}` : ''}):{' '}
                     <strong>{clientPreview.targetCompanies.length}</strong> empresa(s) •{' '}
-                    <strong>{clientPreview.calendarItems.length}</strong> atividade(s) do calendário •{' '}
-                    <strong>{clientPreview.esocialS2240Rows.length + clientPreview.esocialS2210Rows.length}</strong> registro(s) eSocial •{' '}
+                    <strong>{clientPreview.calendarItems.length}</strong> atividade(s) do calendário
+                    {includeSggExams && (
+                      <>
+                        {' '}• <strong>{isSggSynced ? clientPreview.sggExamsSummary.totalExams : 'SGG'}</strong>{' '}
+                        {isSggSynced ? `exame(s) SGG (${clientPreview.sggExamsSummary.daysCount} data(s))` : '(buscará exames na geração)'}
+                      </>
+                    )}
+                    {' '}• <strong>{clientPreview.esocialS2240Rows.length + clientPreview.esocialS2210Rows.length}</strong> registro(s) eSocial •{' '}
                     <strong>{clientPreview.deliverableRows.length}</strong> programa(s)/laudo(s).
                   </>
                 )}
@@ -990,7 +1242,9 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                 }}
               >
                 <FileSpreadsheet size={16} />
-                {generatingFormat === 'xlsx' ? 'Gerando Excel...' : 'Baixar Excel (.xlsx)'}
+                {generatingFormat === 'xlsx'
+                  ? (sggExamsState.loading ? 'Consultando SGG...' : 'Gerando Excel...')
+                  : 'Baixar Excel (.xlsx)'}
               </button>
               <button
                 type="button"
@@ -1000,7 +1254,9 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
               >
                 <FileText size={16} />
-                {generatingFormat === 'pdf' ? 'Gerando PDF...' : 'Baixar PDF (.pdf)'}
+                {generatingFormat === 'pdf'
+                  ? (sggExamsState.loading ? 'Consultando SGG...' : 'Gerando PDF...')
+                  : 'Baixar PDF (.pdf)'}
               </button>
             </div>
           )}

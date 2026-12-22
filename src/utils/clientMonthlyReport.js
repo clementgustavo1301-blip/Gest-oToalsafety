@@ -134,6 +134,8 @@ export function filterClientReportData({
   includeS2240 = true,
   includeS2210 = true,
   includeDeliverables = true,
+  includeSggExams = true,
+  sggExamsItems = [],
 }) {
   const { rangeStart, rangeEnd, competencias, periodLabel } = resolvePeriodBounds({
     periodMode,
@@ -364,6 +366,109 @@ export function filterClientReportData({
       });
   }
 
+  // Exames Realizados via API do SGG agrupados por Empresa + Data
+  const sggExamsDailyRows = [];
+  const sggExamsByType = [];
+  const sggExamsSummary = {
+    totalExams: 0,
+    totalClinical: 0,
+    totalComplementary: 0,
+    totalEmployees: 0,
+    daysCount: 0,
+  };
+
+  if (includeSggExams && Array.isArray(sggExamsItems) && sggExamsItems.length > 0) {
+    const dailyMap = new Map();
+    const periodTypeMap = new Map();
+    const periodEmployeesSet = new Set();
+    const distinctDatesSet = new Set();
+
+    sggExamsItems.forEach((item) => {
+      if (!item?.companyId || !targetCompanyIds.has(item.companyId)) return;
+      const dateStr = String(item.data || '').slice(0, 10);
+      if (!dateStr || dateStr < rangeStart || dateStr > rangeEnd) return;
+
+      const comp = companiesById.get(item.companyId);
+      const companyName = comp?.name || item.companyName || 'N/A';
+      const isClin = Boolean(item.clinico || String(item.codigo || '') === '0');
+      const examName = (item.exame && String(item.exame).trim()) || (isClin ? 'Exame Clínico' : 'Exame');
+      const empKey = item.func || item.nome || `${item.id}`;
+      const tipoAtend = (item.tipo && String(item.tipo).trim()) || '';
+
+      sggExamsSummary.totalExams += 1;
+      if (isClin) sggExamsSummary.totalClinical += 1;
+      else sggExamsSummary.totalComplementary += 1;
+      periodEmployeesSet.add(`${item.companyId}|${empKey}`);
+      distinctDatesSet.add(dateStr);
+
+      const pType = periodTypeMap.get(examName) || { exame: examName, clinico: isClin, count: 0 };
+      pType.count += 1;
+      if (isClin) pType.clinico = true;
+      periodTypeMap.set(examName, pType);
+
+      const dayKey = `${item.companyId}|${dateStr}`;
+      let bucket = dailyMap.get(dayKey);
+      if (!bucket) {
+        bucket = {
+          companyId: item.companyId,
+          companyName,
+          dateStr,
+          dateObj: parseSafeDate(dateStr),
+          totalExams: 0,
+          clinicalCount: 0,
+          complementaryCount: 0,
+          employeesSet: new Set(),
+          examCounts: new Map(),
+          empTipos: new Map(),
+        };
+        dailyMap.set(dayKey, bucket);
+      }
+
+      bucket.totalExams += 1;
+      if (isClin) bucket.clinicalCount += 1;
+      else bucket.complementaryCount += 1;
+      bucket.employeesSet.add(empKey);
+      bucket.examCounts.set(examName, (bucket.examCounts.get(examName) || 0) + 1);
+      if (tipoAtend && (!bucket.empTipos.has(empKey) || isClin)) {
+        bucket.empTipos.set(empKey, tipoAtend);
+      }
+    });
+
+    sggExamsSummary.totalEmployees = periodEmployeesSet.size;
+    sggExamsSummary.daysCount = distinctDatesSet.size;
+
+    [...dailyMap.values()]
+      .sort((a, b) => (a.dateStr || '').localeCompare(b.dateStr || '') || collator.compare(a.companyName, b.companyName))
+      .forEach((b) => {
+        const sortedExams = [...b.examCounts.entries()].sort((a, c) => c[1] - a[1] || collator.compare(a[0], c[0]));
+        const examBreakdown = sortedExams.map(([name, qty]) => `${name} (${qty})`).join(', ');
+
+        const tipoCountMap = new Map();
+        b.empTipos.forEach((t) => tipoCountMap.set(t, (tipoCountMap.get(t) || 0) + 1));
+        const tipoBreakdown = [...tipoCountMap.entries()]
+          .sort((a, c) => c[1] - a[1] || collator.compare(a[0], c[0]))
+          .map(([t, qty]) => `${t} (${qty})`)
+          .join(', ');
+
+        sggExamsDailyRows.push({
+          companyId: b.companyId,
+          companyName: b.companyName,
+          dateStr: b.dateStr,
+          dateObj: b.dateObj,
+          totalExams: b.totalExams,
+          clinicalCount: b.clinicalCount,
+          complementaryCount: b.complementaryCount,
+          employeesCount: b.employeesSet.size,
+          examBreakdown,
+          tipoBreakdown: tipoBreakdown || '-',
+        });
+      });
+
+    [...periodTypeMap.values()]
+      .sort((a, b) => b.count - a.count || collator.compare(a.exame, b.exame))
+      .forEach((t) => sggExamsByType.push(t));
+  }
+
   return {
     targetCompanies,
     selectedGroup,
@@ -380,6 +485,9 @@ export function filterClientReportData({
     esocialS2210Rows,
     deliverableRows,
     programRevisionsInPeriod,
+    sggExamsDailyRows,
+    sggExamsByType,
+    sggExamsSummary,
   };
 }
 
@@ -417,6 +525,9 @@ export async function generateClientMonthlyReport(params) {
     esocialS2240Rows,
     esocialS2210Rows,
     deliverableRows,
+    sggExamsDailyRows = [],
+    sggExamsByType = [],
+    sggExamsSummary = { totalExams: 0, totalClinical: 0, totalComplementary: 0, totalEmployees: 0, daysCount: 0 },
   } = data;
 
   const {
@@ -429,6 +540,7 @@ export async function generateClientMonthlyReport(params) {
     includeS2240 = true,
     includeS2210 = true,
     includeDeliverables = true,
+    includeSggExams = true,
   } = params;
 
   const showGroupColumn = targetCompanies.length > 1;
@@ -468,6 +580,12 @@ export async function generateClientMonthlyReport(params) {
     summaryHeaders.push('Visitas / DDS / Outros');
     summaryCols.push({ width: 22 });
   }
+  if (includeSggExams) {
+    summaryHeaders.push('Exames Realizados (SGG)');
+    summaryCols.push({ width: 23 });
+    summaryHeaders.push('Clínicos / ASO (SGG)');
+    summaryCols.push({ width: 20 });
+  }
   if (showS2240Col) {
     summaryHeaders.push('eSocial S-2240');
     summaryCols.push({ width: 18 });
@@ -486,6 +604,8 @@ export async function generateClientMonthlyReport(params) {
   let totalPer = 0;
   let totalMon = 0;
   let totalOut = 0;
+  let totalExamsSgg = 0;
+  let totalClinSgg = 0;
   let totalS2240Sent = 0;
   let totalS2210Sent = 0;
 
@@ -496,6 +616,9 @@ export async function generateClientMonthlyReport(params) {
     const compMon = compCal.filter((i) => i.category === 'monitoramento').length;
     const compOut = compCal.filter((i) => i.category === 'outros').length;
     const compDeliv = deliverableRows.filter((r) => r.companyId === comp.id);
+    const compExamsRows = sggExamsDailyRows.filter((r) => r.companyId === comp.id);
+    const compExamsTotal = compExamsRows.reduce((acc, r) => acc + r.totalExams, 0);
+    const compClinTotal = compExamsRows.reduce((acc, r) => acc + r.clinicalCount, 0);
     const comp2240 = esocialS2240Rows.filter((r) => r.companyId === comp.id);
     const comp2210 = esocialS2210Rows.filter((r) => r.companyId === comp.id);
 
@@ -504,6 +627,8 @@ export async function generateClientMonthlyReport(params) {
     totalPer += compPer;
     totalMon += compMon;
     totalOut += compOut;
+    totalExamsSgg += compExamsTotal;
+    totalClinSgg += compClinTotal;
     totalS2240Sent += comp2240.length;
     totalS2210Sent += comp2210.length;
 
@@ -530,6 +655,10 @@ export async function generateClientMonthlyReport(params) {
     if (includeCalendar && includePericia) row.push({ v: compPer, s: compPer > 0 ? S.STATUS_BLUE : S.CENTER });
     if (includeCalendar && includeMonitoramento) row.push({ v: compMon, s: compMon > 0 ? S.STATUS_BLUE : S.CENTER });
     if (includeCalendar && includeOtherCalendar) row.push({ v: compOut, s: compOut > 0 ? S.STATUS_BLUE : S.CENTER });
+    if (includeSggExams) {
+      row.push({ v: compExamsTotal, s: compExamsTotal > 0 ? S.STATUS_BLUE : S.CENTER });
+      row.push({ v: compClinTotal, s: compClinTotal > 0 ? S.STATUS_GREEN : S.CENTER });
+    }
     if (showS2240Col) {
       const label2240 = comp2240.length === 0 ? '-' : (comp2240.length === 1 ? 'Enviado' : `${comp2240.length} enviado(s)`);
       row.push({
@@ -560,6 +689,10 @@ export async function generateClientMonthlyReport(params) {
     if (includeCalendar && includePericia) totalRow.push({ v: totalPer, s: S.TOTAL });
     if (includeCalendar && includeMonitoramento) totalRow.push({ v: totalMon, s: S.TOTAL });
     if (includeCalendar && includeOtherCalendar) totalRow.push({ v: totalOut, s: S.TOTAL });
+    if (includeSggExams) {
+      totalRow.push({ v: totalExamsSgg, s: S.TOTAL });
+      totalRow.push({ v: totalClinSgg, s: S.TOTAL });
+    }
     if (showS2240Col) totalRow.push({ v: `${totalS2240Sent} enviado(s)`, s: S.TOTAL });
     if (showS2210Col) totalRow.push({ v: `${totalS2210Sent} enviado(s)`, s: S.TOTAL });
     summaryRows.push(totalRow);
@@ -613,6 +746,85 @@ export async function generateClientMonthlyReport(params) {
       freezeRow: calHeaderRow,
       autoFilter: `A${calHeaderRow}:${columnLetter(calCols.length - 1)}${calHeaderRow + Math.max(calendarItems.length, 1)}`,
       columns: calCols.map((c) => ({ width: c.w })),
+    });
+  }
+
+  // 2B. Aba Exames Realizados por Data (API SGG)
+  if (includeSggExams) {
+    const exCols = [
+      { h: 'Empresa', w: 38 },
+      { h: 'Data', w: 14 },
+      { h: 'Total de Exames', w: 16 },
+      { h: 'Clínicos / ASO', w: 16 },
+      { h: 'Complementares', w: 16 },
+      { h: 'Colab. Atendidos', w: 17 },
+      { h: 'Tipos de Atendimento', w: 28 },
+      { h: 'Detalhamento dos Exames Realizados', w: 48 },
+    ];
+    const exHead = headerBlock(`Exames Ocupacionais Realizados por Data (SGG) — ${scopeTitle}`, subtitle, exCols.length);
+    const exHeaderRow = exHead.rows.length + 1;
+    const exRows = [
+      ...exHead.rows,
+      exCols.map((c) => ({ v: c.h, s: S.HEADER })),
+      ...sggExamsDailyRows.map((r) => [
+        { v: r.companyName, s: S.CELL },
+        { v: r.dateObj, s: S.DATE },
+        { v: r.totalExams, s: S.STATUS_BLUE },
+        { v: r.clinicalCount, s: r.clinicalCount > 0 ? S.STATUS_GREEN : S.CENTER },
+        { v: r.complementaryCount, s: S.CENTER },
+        { v: r.employeesCount, s: S.CENTER },
+        { v: r.tipoBreakdown, s: S.CELL },
+        { v: r.examBreakdown, s: S.CELL },
+      ]),
+    ];
+
+    if (sggExamsDailyRows.length > 0) {
+      exRows.push([
+        { v: `TOTAL NO PERÍODO (${sggExamsSummary.daysCount} data(s))`, s: S.GROUP },
+        { v: '', s: S.GROUP },
+        { v: sggExamsSummary.totalExams, s: S.TOTAL },
+        { v: sggExamsSummary.totalClinical, s: S.TOTAL },
+        { v: sggExamsSummary.totalComplementary, s: S.TOTAL },
+        { v: sggExamsSummary.totalEmployees, s: S.TOTAL },
+        { v: '', s: S.TOTAL },
+        { v: `${sggExamsByType.length} tipo(s) de exame realizado(s)`, s: S.TOTAL },
+      ]);
+    } else {
+      exRows.push([
+        { v: 'Nenhum exame realizado encontrado no SGG para o período selecionado.', s: S.CELL },
+        { v: '', s: S.CELL },
+        { v: 0, s: S.CENTER },
+        { v: 0, s: S.CENTER },
+        { v: 0, s: S.CENTER },
+        { v: 0, s: S.CENTER },
+        { v: '-', s: S.CENTER },
+        { v: '-', s: S.CELL },
+      ]);
+    }
+
+    if (sggExamsByType.length > 0) {
+      exRows.push([]);
+      exRows.push([
+        { v: 'RESUMO POR TIPO DE EXAME NO PERÍODO', s: S.GROUP },
+        { v: 'Categoria', s: S.HEADER },
+        { v: 'Qtd. Realizada', s: S.HEADER },
+      ]);
+      sggExamsByType.forEach((t) => {
+        exRows.push([
+          { v: t.exame, s: S.CELL },
+          { v: t.clinico ? 'Clínico / ASO' : 'Complementar', s: t.clinico ? S.STATUS_GREEN : S.CENTER },
+          { v: t.count, s: S.STATUS_BLUE },
+        ]);
+      });
+    }
+
+    sheets.push({
+      name: 'Exames Realizados (SGG)',
+      rows: exRows,
+      merges: exHead.merges,
+      freezeRow: exHeaderRow,
+      autoFilter: `A${exHeaderRow}:${columnLetter(exCols.length - 1)}${exHeaderRow + Math.max(sggExamsDailyRows.length, 1)}`,
+      columns: exCols.map((c) => ({ width: c.w })),
     });
   }
 

@@ -16,6 +16,8 @@ const COLORS = {
   petrol: [15, 76, 92],        // #0f4c5c Cabeçalho principal
   teal: [13, 148, 136],        // #0d9488 Destaque / eSocial
   blue: [2, 132, 199],         // #0284c7 Calendário / acento primário
+  purple: [124, 58, 237],      // #7c3aed Exames Realizados (SGG)
+  purpleSoft: [245, 243, 255], // #f5f3ff Fundo suave exames SGG
   green: [21, 128, 61],        // #15803d Conformidade / Entregue
   amber: [180, 83, 9],         // #b45309 Pendente / Agendado
   red: [185, 28, 28],          // #b91c1c Vencido / Não feito
@@ -166,6 +168,9 @@ export async function generateClientMonthlyReportPdf(params) {
     esocialS2210Rows,
     deliverableRows,
     programRevisionsInPeriod = [],
+    sggExamsDailyRows = [],
+    sggExamsByType = [],
+    sggExamsSummary = { totalExams: 0, totalClinical: 0, totalComplementary: 0, totalEmployees: 0, daysCount: 0 },
   } = data;
 
   const {
@@ -178,6 +183,7 @@ export async function generateClientMonthlyReportPdf(params) {
     includeS2240 = true,
     includeS2210 = true,
     includeDeliverables = true,
+    includeSggExams = true,
   } = params;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -352,6 +358,16 @@ export async function generateClientMonthlyReportPdf(params) {
       accent: COLORS.blue,
     });
   }
+  if (includeSggExams) {
+    kpiCards.push({
+      label: 'EXAMES REALIZADOS (SGG)',
+      value: String(sggExamsSummary.totalExams),
+      sub: sggExamsSummary.totalExams > 0
+        ? `${sggExamsSummary.totalClinical} ASO | ${sggExamsSummary.totalComplementary} compl. | ${sggExamsSummary.daysCount} data(s)`
+        : 'Sem registros no período',
+      accent: COLORS.purple,
+    });
+  }
   if (includeDeliverables && deliverableRows.length > 0) {
     kpiCards.push({
       label: 'PROGRAMAS E LAUDOS',
@@ -434,6 +450,7 @@ export async function generateClientMonthlyReportPdf(params) {
     if (includeCalendar && includePericia) summaryCols.push({ header: 'Perícia', dataKey: 'per' });
     if (includeCalendar && includeMonitoramento) summaryCols.push({ header: 'Monit.', dataKey: 'mon' });
     if (includeCalendar && includeOtherCalendar) summaryCols.push({ header: 'Outros', dataKey: 'out' });
+    if (includeSggExams) summaryCols.push({ header: 'Exames', dataKey: 'exames' });
     if (showS2240Col) summaryCols.push({ header: 'S-2240', dataKey: 's2240' });
     if (showS2210Col) summaryCols.push({ header: 'S-2210', dataKey: 's2210' });
 
@@ -442,6 +459,7 @@ export async function generateClientMonthlyReportPdf(params) {
     let totPer = 0;
     let totMon = 0;
     let totOut = 0;
+    let totExams = 0;
     let tot2240Ok = 0;
     let tot2210Ok = 0;
 
@@ -452,6 +470,9 @@ export async function generateClientMonthlyReportPdf(params) {
       const compMon = compCal.filter((i) => i.category === 'monitoramento').length;
       const compOut = compCal.filter((i) => i.category === 'outros').length;
       const compDeliv = deliverableRows.filter((r) => r.companyId === comp.id);
+      const compExams = sggExamsDailyRows
+        .filter((r) => r.companyId === comp.id)
+        .reduce((acc, r) => acc + r.totalExams, 0);
       const comp2240 = esocialS2240Rows.filter((r) => r.companyId === comp.id);
       const comp2210 = esocialS2210Rows.filter((r) => r.companyId === comp.id);
 
@@ -460,6 +481,7 @@ export async function generateClientMonthlyReportPdf(params) {
       totPer += compPer;
       totMon += compMon;
       totOut += compOut;
+      totExams += compExams;
       tot2240Ok += comp2240.length;
       tot2210Ok += comp2210.length;
 
@@ -471,6 +493,7 @@ export async function generateClientMonthlyReportPdf(params) {
         per: String(compPer),
         mon: String(compMon),
         out: String(compOut),
+        exames: String(compExams),
         s2240: comp2240.length > 0 ? (comp2240.length === 1 ? 'Enviado' : `${comp2240.length} env.`) : '-',
         s2210: comp2210.length > 0 ? `${comp2210.length} env.` : '-',
       };
@@ -484,19 +507,21 @@ export async function generateClientMonthlyReportPdf(params) {
       per: String(totPer),
       mon: String(totMon),
       out: String(totOut),
+      exames: String(totExams),
       s2240: `${tot2240Ok} env.`,
       s2210: `${tot2210Ok} env.`,
       __isTotal: true,
     });
 
     const fixedColWidths = {
-      prog: 19,
+      prog: 18,
       trn: 12,
       per: 13,
       mon: 13,
       out: 13,
-      s2240: 17,
-      s2210: 17,
+      exames: 15,
+      s2240: 16,
+      s2210: 16,
     };
     const usedFixedW = summaryCols.reduce((acc, col) => acc + (fixedColWidths[col.dataKey] || 0), 0);
     const flexW = contentWidth - usedFixedW;
@@ -647,6 +672,163 @@ export async function generateClientMonthlyReportPdf(params) {
       y = doc.lastAutoTable.finalY + 7;
     } else {
       y = drawEmptyNotice(doc, y, 'Nenhuma atividade registrada no calendário para os filtros selecionados.');
+    }
+  }
+
+  // =========================================================================
+  // 5B. SEÇÃO EXAMES OCUPACIONAIS REALIZADOS POR DATA (API SGG)
+  // =========================================================================
+  if (includeSggExams) {
+    const exBadge = sggExamsSummary.totalExams > 0
+      ? `${sggExamsSummary.totalExams} exame(s) em ${sggExamsSummary.daysCount} data(s)`
+      : '0 exames';
+    y = drawSectionHeader(doc, y, 'Exames Ocupacionais Realizados por Data (SGG)', exBadge, COLORS.purple);
+
+    if (sggExamsDailyRows.length > 0) {
+      y = ensureSpace(doc, y, 8);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.4);
+      doc.setTextColor(...COLORS.slate700);
+      doc.text(
+        safePdfText(
+          `Total de exames: ${sggExamsSummary.totalExams}   |   Clínicos / ASO: ${sggExamsSummary.totalClinical}   |   Complementares: ${sggExamsSummary.totalComplementary}   |   Colaboradores atendidos: ${sggExamsSummary.totalEmployees}`
+        ),
+        PAGE_MARGIN_X,
+        y + 1.5,
+        { maxWidth: contentWidth }
+      );
+      y += 5.5;
+
+      const exColumns = isMultiCompany
+        ? [
+            { header: 'Data', dataKey: 'data' },
+            { header: 'Empresa', dataKey: 'empresa' },
+            { header: 'Qtd. Exames', dataKey: 'qtd' },
+            { header: 'Clínico/ASO', dataKey: 'clinico' },
+            { header: 'Compl.', dataKey: 'compl' },
+            { header: 'Colab.', dataKey: 'colab' },
+            { header: 'Detalhamento dos Exames Realizados', dataKey: 'detalhes' },
+          ]
+        : [
+            { header: 'Data', dataKey: 'data' },
+            { header: 'Qtd. Exames', dataKey: 'qtd' },
+            { header: 'Clínico/ASO', dataKey: 'clinico' },
+            { header: 'Compl.', dataKey: 'compl' },
+            { header: 'Colab.', dataKey: 'colab' },
+            { header: 'Detalhamento dos Exames Realizados', dataKey: 'detalhes' },
+          ];
+
+      const exBody = sggExamsDailyRows.map((r) => ({
+        data: formatDateBR(r.dateStr),
+        empresa: safePdfText(r.companyName),
+        qtd: String(r.totalExams),
+        clinico: String(r.clinicalCount),
+        compl: String(r.complementaryCount),
+        colab: String(r.employeesCount),
+        detalhes: safePdfText(r.examBreakdown || '-'),
+      }));
+
+      exBody.push({
+        data: 'TOTAL',
+        empresa: `${sggExamsSummary.daysCount} data(s)`,
+        qtd: String(sggExamsSummary.totalExams),
+        clinico: String(sggExamsSummary.totalClinical),
+        compl: String(sggExamsSummary.totalComplementary),
+        colab: String(sggExamsSummary.totalEmployees),
+        detalhes: safePdfText(`${sggExamsByType.length} tipo(s) distinto(s) no período`),
+        __isTotal: true,
+      });
+
+      const exColStyles = isMultiCompany
+        ? {
+            0: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
+            1: { cellWidth: 38 },
+            2: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
+            3: { cellWidth: 18, halign: 'center' },
+            4: { cellWidth: 15, halign: 'center' },
+            5: { cellWidth: 14, halign: 'center' },
+            6: { cellWidth: 59 },
+          }
+        : {
+            0: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
+            1: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
+            2: { cellWidth: 21, halign: 'center' },
+            3: { cellWidth: 17, halign: 'center' },
+            4: { cellWidth: 16, halign: 'center' },
+            5: { cellWidth: 86 },
+          };
+
+      autoTable(doc, {
+        startY: y,
+        margin: tableMargin,
+        tableWidth: contentWidth,
+        columns: exColumns,
+        body: exBody,
+        styles: {
+          fontSize: 7.3,
+          cellPadding: 1.9,
+          overflow: 'linebreak',
+          textColor: COLORS.slate900,
+          lineColor: COLORS.slate200,
+          lineWidth: 0.15,
+        },
+        headStyles: {
+          fillColor: COLORS.purple,
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 7.4,
+        },
+        alternateRowStyles: { fillColor: COLORS.slate50 },
+        columnStyles: exColStyles,
+        didParseCell: (hookData) => {
+          if (hookData.section === 'body' && hookData.row.raw?.__isTotal) {
+            hookData.cell.styles.fillColor = COLORS.slate200;
+            hookData.cell.styles.fontStyle = 'bold';
+            hookData.cell.styles.textColor = COLORS.slate900;
+          } else if (hookData.section === 'body' && hookData.column.dataKey === 'qtd') {
+            hookData.cell.styles.textColor = COLORS.purple;
+            hookData.cell.styles.fontStyle = 'bold';
+          }
+        },
+      });
+
+      y = doc.lastAutoTable.finalY + 4;
+
+      if (sggExamsByType.length > 0) {
+        const typeSummaryLine = sggExamsByType
+          .slice(0, 14)
+          .map((t) => `${t.exame} (${t.count})`)
+          .join('  |  ') + (sggExamsByType.length > 14 ? `  |  +${sggExamsByType.length - 14} outro(s)` : '');
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.4);
+        const wrapped = doc.splitTextToSize(safePdfText(typeSummaryLine), contentWidth - 8);
+        const boxH = 7.5 + (wrapped.length * 3.8);
+        y = ensureSpace(doc, y, boxH + 4);
+
+        doc.setFillColor(...COLORS.purpleSoft);
+        doc.setDrawColor(...COLORS.purple);
+        doc.setLineWidth(0.25);
+        doc.roundedRect(PAGE_MARGIN_X, y, contentWidth, boxH, 1.8, 1.8, 'FD');
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(...COLORS.purple);
+        doc.text('Resumo por tipo de exame realizado no período:', PAGE_MARGIN_X + 4, y + 4.8);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.3);
+        doc.setTextColor(...COLORS.slate900);
+        wrapped.forEach((line, idx) => {
+          doc.text(line, PAGE_MARGIN_X + 4, y + 9.0 + (idx * 3.8));
+        });
+
+        y += boxH + 5;
+      } else {
+        y += 3;
+      }
+    } else {
+      y = drawEmptyNotice(doc, y, 'Nenhum exame realizado encontrado no SGG para o período selecionado.');
     }
   }
 
