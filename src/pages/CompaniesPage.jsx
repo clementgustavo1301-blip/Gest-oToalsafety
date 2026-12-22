@@ -12,6 +12,7 @@ import {
 import AddGroupModal from '../components/AddGroupModal';
 import AddCompanyModal from '../components/AddCompanyModal';
 import ExportCompaniesModal from '../components/ExportCompaniesModal';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 const CompaniesPage = () => {
   const initialSnap = useMemo(() => getCachedSnapshot(), []);
@@ -112,6 +113,11 @@ const CompaniesPage = () => {
     }).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }, [groups, companiesByGroupId, lowerSearch, deferredSearchTerm]);
 
+  const groupsPagination = usePagination(filteredGroups, {
+    defaultPageSize: 15,
+    resetKey: lowerSearch,
+  });
+
   if (loading) {
     return <div style={{ textAlign: 'center', padding: '3rem' }}>Carregando empresas...</div>;
   }
@@ -167,7 +173,7 @@ const CompaniesPage = () => {
 
       {/* Groups List */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-        {filteredGroups.map(group => {
+        {groupsPagination.pageItems.map(group => {
           const allGroupCompanies = companiesByGroupId.get(group.id) || [];
           const groupMatches = !lowerSearch || (group.name || '').toLowerCase().includes(lowerSearch);
           const companiesInGroup = groupMatches
@@ -421,6 +427,19 @@ const CompaniesPage = () => {
           </div>
         )}
       </div>
+
+      <PaginationBar
+        page={groupsPagination.page}
+        totalPages={groupsPagination.totalPages}
+        totalItems={groupsPagination.totalItems}
+        pageSize={groupsPagination.pageSize}
+        startIndex={groupsPagination.startIndex}
+        endIndex={groupsPagination.endIndex}
+        onPageChange={groupsPagination.setPage}
+        onPageSizeChange={groupsPagination.setPageSize}
+        pageSizeOptions={[10, 15, 30, 50]}
+        itemLabel="grupos"
+      />
 
       {showGroupModal && (
         <AddGroupModal 

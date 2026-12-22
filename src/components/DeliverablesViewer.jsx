@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useDeferredValue, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react';
 import {
   FileText, Download, Filter, Search,
   CheckCircle, Clock, AlertTriangle, FileSpreadsheet, File,
@@ -20,8 +20,9 @@ import AddDeliverableModal from './AddDeliverableModal';
 import AddRevisionModal, { isPgrOrPcmso } from './AddRevisionModal';
 import EditDeliverableModal from './EditDeliverableModal';
 import DeliverablesReportModal from './DeliverablesReportModal';
+import PaginationBar, { usePagination } from './PaginationBar';
 
-const PAGE_SIZE = 60;
+const DEFAULT_PAGE_SIZE = 24;
 
 const TYPE_CONFIG = {
   programa: { label: 'Programa', icon: <FileSpreadsheet size={16} />, color: 'var(--primary)', bg: 'var(--primary-light)' },
@@ -85,8 +86,6 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
   const [selectedIds, setSelectedIds] = useState([]);
   const [deletingBulk, setDeletingBulk] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const sentinelRef = useRef(null);
 
   const loadData = useCallback(async (showLoading = true) => {
     const snap = getCachedSnapshot(companyId);
@@ -406,28 +405,18 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
     };
   }, [statsBase]);
 
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [companyId, filterGroup, filterCompany, filterResponsible, filterType, filterStatus, filterContract, normQuery]);
-
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || visibleCount >= filtered.length) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setVisibleCount(prev => Math.min(prev + PAGE_SIZE, filtered.length));
-        }
-      },
-      { rootMargin: '400px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [visibleCount, filtered.length]);
-
-  const visibleDeliverables = useMemo(() => {
-    return filtered.slice(0, visibleCount);
-  }, [filtered, visibleCount]);
+  const paginationResetKey = `${companyId || ''}|${filterGroup}|${filterCompany}|${filterResponsible}|${filterType}|${filterStatus}|${filterContract}|${normQuery}`;
+  const {
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    totalPages,
+    totalItems,
+    startIndex,
+    endIndex,
+    pageItems: visibleDeliverables,
+  } = usePagination(filtered, { defaultPageSize: DEFAULT_PAGE_SIZE, resetKey: paginationResetKey });
 
   const allFilteredSelected = useMemo(() => {
     if (filtered.length === 0 || selectedIdsSet.size < filtered.length) return false;
@@ -1143,40 +1132,18 @@ const DeliverablesViewer = ({ companyId, onUpdate, onlyIds = null, onAdded = nul
         })}
       </div>
 
-      {visibleCount < filtered.length && (
-        <div
-          ref={sentinelRef}
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: '0.75rem',
-            padding: '1.25rem 1rem',
-            marginTop: '1rem',
-            flexWrap: 'wrap'
-          }}
-        >
-          <span style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-            Exibindo <strong>{visibleDeliverables.length}</strong> de <strong>{filtered.length}</strong> entregáveis
-          </span>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setVisibleCount(prev => Math.min(prev + PAGE_SIZE, filtered.length))}
-            style={{ fontSize: '0.8125rem', padding: '0.4rem 0.9rem' }}
-          >
-            Mostrar mais (+{Math.min(PAGE_SIZE, filtered.length - visibleCount)})
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setVisibleCount(filtered.length)}
-            style={{ fontSize: '0.8125rem', padding: '0.4rem 0.9rem' }}
-          >
-            Mostrar todos ({filtered.length})
-          </button>
-        </div>
-      )}
+      <PaginationBar
+        page={page}
+        totalPages={totalPages}
+        totalItems={totalItems}
+        pageSize={pageSize}
+        startIndex={startIndex}
+        endIndex={endIndex}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        pageSizeOptions={[12, 24, 48, 96]}
+        itemLabel="entregáveis"
+      />
 
       {filtered.length === 0 && (
         <div className="card" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>

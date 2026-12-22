@@ -6,6 +6,7 @@ import type { Campaign, ToastType } from '../types';
 import { EVENT_TYPE_LABELS, EVENT_TYPE_COLORS } from '../types';
 import { fmtDate, exportToCSV } from '../utils/format';
 import { CampaignForm, ConfirmDelete } from '../components/Modals';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 interface CampaignsPageProps {
   campaigns: Campaign[];
@@ -73,6 +74,12 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
 
     return result;
   }, [campaigns, searchTerm, statusFilter, typeFilter, sortBy, sortOrder]);
+
+  // Pagination
+  const pagination = usePagination(filteredCampaigns, {
+    defaultPageSize: 20,
+    resetKey: `${searchTerm}|${statusFilter}|${typeFilter}|${sortBy}|${sortOrder}`,
+  });
 
   // Export CSV
   const handleExport = () => {
@@ -209,7 +216,7 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
               </tr>
             </thead>
             <tbody>
-              {filteredCampaigns.map(c => {
+              {pagination.pageItems.map(c => {
                 const percentAttended = c.expectedCount > 0
                   ? Math.round((c.attendedCount / c.expectedCount) * 100)
                   : 0;
@@ -358,6 +365,19 @@ export const CampaignsPage: React.FC<CampaignsPageProps> = ({
           </table>
         </div>
       </div>
+
+      <PaginationBar
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        totalItems={pagination.totalItems}
+        pageSize={pagination.pageSize}
+        startIndex={pagination.startIndex}
+        endIndex={pagination.endIndex}
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+        pageSizeOptions={[15, 20, 40, 80]}
+        itemLabel="campanhas"
+      />
 
       {/* Forms and Delete Modals */}
       {showForm && (

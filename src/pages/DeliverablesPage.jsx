@@ -11,6 +11,7 @@ import {
 import { isPcaPprAet } from '../utils/deliverableTiming';
 import DeliverablesViewer from '../components/DeliverablesViewer';
 import HasAccess from '../components/HasAccess';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 const TYPE_CONFIG = {
   programa: { label: 'Programa', icon: <FileSpreadsheet size={14} />, color: 'var(--primary)', bg: 'var(--primary-light)' },
@@ -164,6 +165,36 @@ const DeliverablesPage = () => {
   }, [filtered]);
 
   const companiesById = useMemo(() => new Map(companies.map(c => [c.id, c])), [companies]);
+
+  const filteredContracts = useMemo(() => {
+    if (activeView !== 'contracts') return [];
+    const list = [];
+    for (let i = 0; i < allContracts.length; i++) {
+      const contract = allContracts[i];
+      const contractCompany = companiesById.get(contract.companyId);
+      const contractMatchesCompanyScope = (
+        (filterGroup === 'all' || contractCompany?.groupId === filterGroup) &&
+        (filterCompany === 'all' || contract.companyId === filterCompany) &&
+        (filterResponsible === 'all' ||
+          normalizeText(contractCompany?.effSupervisor) === normResp ||
+          normalizeText(contractCompany?.effTecnico) === normResp ||
+          normalizeText(contractCompany?.effSupervisorEmpresa) === normResp ||
+          normalizeText(contractCompany?.effTecnicoEmpresa) === normResp)
+      );
+      if (!contractMatchesCompanyScope) continue;
+      const contractDeliverables = deliverablesByContractId.get(contract.id) || [];
+      if (contractDeliverables.length === 0 && (filterStatus !== 'all' || filterType !== 'all' || searchTerm)) {
+        continue;
+      }
+      list.push({ contract, contractCompany, contractDeliverables });
+    }
+    return list;
+  }, [activeView, allContracts, companiesById, deliverablesByContractId, filterGroup, filterCompany, filterResponsible, normResp, filterStatus, filterType, searchTerm]);
+
+  const contractsPagination = usePagination(filteredContracts, {
+    defaultPageSize: 10,
+    resetKey: `${activeView}|${filterGroup}|${filterCompany}|${filterResponsible}|${filterStatus}|${filterType}|${q}`
+  });
 
   const hasContractFilter = Boolean(
     filterGroup !== 'all' ||
@@ -322,22 +353,7 @@ const DeliverablesPage = () => {
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {allContracts.map(contract => {
-              const contractCompany = companiesById.get(contract.companyId);
-              const contractMatchesCompanyScope = (
-                (filterGroup === 'all' || contractCompany?.groupId === filterGroup) &&
-                (filterCompany === 'all' || contract.companyId === filterCompany) &&
-                (filterResponsible === 'all' ||
-                  normalizeText(contractCompany?.effSupervisor) === normResp ||
-                  normalizeText(contractCompany?.effTecnico) === normResp ||
-                  normalizeText(contractCompany?.effSupervisorEmpresa) === normResp ||
-                  normalizeText(contractCompany?.effTecnicoEmpresa) === normResp)
-              );
-              const contractDeliverables = deliverablesByContractId.get(contract.id) || [];
-              if (!contractMatchesCompanyScope) return null;
-              if (contractDeliverables.length === 0 && (filterStatus !== 'all' || filterType !== 'all' || searchTerm)) {
-                return null;
-              }
+            {contractsPagination.pageItems.map(({ contract, contractCompany, contractDeliverables }) => {
               const colors = statusColors[contract.status] || statusColors.ativo;
               return (
                 <div key={contract.id} className="card">
@@ -433,7 +449,25 @@ const DeliverablesPage = () => {
                 </div>
               );
             })}
+            {!loading && filteredContracts.length === 0 && (
+              <div className="card" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>
+                <ClipboardList size={48} style={{ marginBottom: '1rem', opacity: 0.4 }} />
+                <p>Nenhum contrato encontrado com os filtros selecionados.</p>
+              </div>
+            )}
           </div>
+          <PaginationBar
+            page={contractsPagination.page}
+            totalPages={contractsPagination.totalPages}
+            totalItems={contractsPagination.totalItems}
+            pageSize={contractsPagination.pageSize}
+            startIndex={contractsPagination.startIndex}
+            endIndex={contractsPagination.endIndex}
+            onPageChange={contractsPagination.setPage}
+            onPageSizeChange={contractsPagination.setPageSize}
+            pageSizeOptions={[10, 20, 40]}
+            itemLabel="contratos"
+          />
         </>
       )}
     </div>

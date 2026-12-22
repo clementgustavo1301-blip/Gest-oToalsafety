@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { sanitizeErrorMessage } from '../utils/errorPolicy';
 import { Users, Search, Plus, Edit2, Trash2, X, AlertCircle, Phone, Mail, Building2, User, Briefcase, MessageCircle } from 'lucide-react';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 const ContactsPage = () => {
   const [contacts, setContacts] = useState([]);
@@ -159,6 +160,11 @@ const ContactsPage = () => {
     return matchesSearch && matchesGroup;
   });
 
+  const contactsPagination = usePagination(filteredContacts, {
+    defaultPageSize: 20,
+    resetKey: `${filterGroup}|${searchTerm}`
+  });
+
   return (
     <div className="page-container fade-in">
       <div className="page-header header-responsive">
@@ -224,7 +230,7 @@ const ContactsPage = () => {
                   </td>
                 </tr>
               ) : filteredContacts.length > 0 ? (
-                filteredContacts.map(contact => (
+                contactsPagination.pageItems.map(contact => (
                   <tr key={contact.id} style={{ borderBottom: '1px solid var(--border)', transition: 'var(--transition)' }} className="table-row-hover">
                     <td style={{ padding: '1rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -322,7 +328,7 @@ const ContactsPage = () => {
             Carregando contatos...
           </div>
         ) : filteredContacts.length > 0 ? (
-          filteredContacts.map(contact => (
+          contactsPagination.pageItems.map(contact => (
             <div key={contact.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: '1.25rem', position: 'relative' }}>
               
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -409,6 +415,19 @@ const ContactsPage = () => {
           </div>
         )}
       </div>
+
+      <PaginationBar
+        page={contactsPagination.page}
+        totalPages={contactsPagination.totalPages}
+        totalItems={contactsPagination.totalItems}
+        pageSize={contactsPagination.pageSize}
+        startIndex={contactsPagination.startIndex}
+        endIndex={contactsPagination.endIndex}
+        onPageChange={contactsPagination.setPage}
+        onPageSizeChange={contactsPagination.setPageSize}
+        pageSizeOptions={[15, 20, 40, 80]}
+        itemLabel="contatos"
+      />
 
       {isModalOpen && (
         <div className="modal-overlay">

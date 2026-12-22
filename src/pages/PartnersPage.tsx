@@ -5,6 +5,7 @@ import {
 import type { PartnerAppointment, ToastType } from '../types';
 import { fmtDate, fmtCurrency, exportToCSV } from '../utils/format';
 import { PartnerForm, ConfirmDelete } from '../components/Modals';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 interface PartnersPageProps {
   partners: PartnerAppointment[];
@@ -76,6 +77,12 @@ export const PartnersPage: React.FC<PartnersPageProps> = ({
 
     return result;
   }, [partners, searchTerm, stateFilter, statusFilter, sortBy, sortOrder]);
+
+  // Pagination
+  const pagination = usePagination(filteredPartners, {
+    defaultPageSize: 20,
+    resetKey: `${searchTerm}|${stateFilter}|${statusFilter}|${sortBy}|${sortOrder}`,
+  });
 
   const toggleSort = (field: 'date' | 'client' | 'value') => {
     if (sortBy === field) {
@@ -212,7 +219,7 @@ export const PartnersPage: React.FC<PartnersPageProps> = ({
               </tr>
             </thead>
             <tbody>
-              {filteredPartners.map(p => (
+              {pagination.pageItems.map(p => (
                 <tr key={p.id}>
                   <td>
                     <div className="client-cell">
@@ -318,6 +325,19 @@ export const PartnersPage: React.FC<PartnersPageProps> = ({
           </table>
         </div>
       </div>
+
+      <PaginationBar
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        totalItems={pagination.totalItems}
+        pageSize={pagination.pageSize}
+        startIndex={pagination.startIndex}
+        endIndex={pagination.endIndex}
+        onPageChange={pagination.setPage}
+        onPageSizeChange={pagination.setPageSize}
+        pageSizeOptions={[15, 20, 40, 80]}
+        itemLabel="atendimentos"
+      />
 
       {/* Forms and Delete Modals */}
       {showForm && (

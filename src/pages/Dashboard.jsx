@@ -23,6 +23,7 @@ import {
   isPcaPprAet,
   isPendingDeliverable
 } from '../utils/deliverableTiming';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 // Helpers de normalização e comparação de nomes
 function normalizeName(str) {
@@ -555,6 +556,17 @@ const Dashboard = () => {
     return [...sched, ...pendTrainDeliv].slice(0, 5);
   }, [trainings, annotatedDeliverables, companiesById]);
 
+  const expiredCompaniesPagination = usePagination(companiesWithExpiredList, {
+    defaultPageSize: 10,
+    resetKey: dashMode,
+  });
+
+  const personCompaniesList = selectedPersonData?.companies || [];
+  const personCompaniesPagination = usePagination(personCompaniesList, {
+    defaultPageSize: 12,
+    resetKey: `${dashMode}|${activePerson || ''}`,
+  });
+
   if (loading || authLoading) {
     return <div style={{ textAlign: 'center', padding: '3rem' }}>Carregando dados do painel...</div>;
   }
@@ -1053,7 +1065,7 @@ const Dashboard = () => {
                     </div>
 
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))', gap: '1rem' }}>
-                      {selectedPersonData.companies.map(c => {
+                      {personCompaniesPagination.pageItems.map(c => {
                         const isSup = isCompanySupervisor(c, activePerson, isSamePerson(activePerson, loggedUserName) ? loggedUserId : undefined);
                         const isTec = isCompanyTecnico(c, activePerson, isSamePerson(activePerson, loggedUserName) ? loggedUserId : undefined);
 
@@ -1187,6 +1199,20 @@ const Dashboard = () => {
                         );
                       })}
                     </div>
+                    <PaginationBar
+                      page={personCompaniesPagination.page}
+                      totalPages={personCompaniesPagination.totalPages}
+                      totalItems={personCompaniesPagination.totalItems}
+                      pageSize={personCompaniesPagination.pageSize}
+                      startIndex={personCompaniesPagination.startIndex}
+                      endIndex={personCompaniesPagination.endIndex}
+                      onPageChange={personCompaniesPagination.setPage}
+                      onPageSizeChange={personCompaniesPagination.setPageSize}
+                      pageSizeOptions={[12, 24, 48]}
+                      itemLabel="empresas"
+                      scrollToTop={false}
+                      compact={true}
+                    />
                   </div>
 
                   {/* Entregáveis Pendentes das Empresas deste Responsável */}
@@ -1582,7 +1608,7 @@ const Dashboard = () => {
               </div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))', gap: '1rem' }}>
-                {companiesWithExpiredList.map(({ companyId, company, expiredItems, expiredPrograms, hasExpiredPrograms }) => (
+                {expiredCompaniesPagination.pageItems.map(({ companyId, company, expiredItems, expiredPrograms, hasExpiredPrograms }) => (
                   <div
                     key={companyId}
                     style={{
@@ -1693,6 +1719,20 @@ const Dashboard = () => {
                   </div>
                 ))}
               </div>
+              <PaginationBar
+                page={expiredCompaniesPagination.page}
+                totalPages={expiredCompaniesPagination.totalPages}
+                totalItems={expiredCompaniesPagination.totalItems}
+                pageSize={expiredCompaniesPagination.pageSize}
+                startIndex={expiredCompaniesPagination.startIndex}
+                endIndex={expiredCompaniesPagination.endIndex}
+                onPageChange={expiredCompaniesPagination.setPage}
+                onPageSizeChange={expiredCompaniesPagination.setPageSize}
+                pageSizeOptions={[10, 20, 40]}
+                itemLabel="empresas"
+                scrollToTop={false}
+                compact={true}
+              />
             )}
           </div>
 

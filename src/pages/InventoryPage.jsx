@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Package, Plus, Minus, Search, Trash2, Edit, AlertTriangle } from 'lucide-react';
 import { getInventory, deleteInventoryItem, updateInventoryItem } from '../services/storageService';
 import AddInventoryModal from '../components/AddInventoryModal';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 const InventoryPage = () => {
   const [items, setItems] = useState([]);
@@ -52,16 +53,21 @@ const InventoryPage = () => {
     loadData();
   };
 
-  if (loading) {
-    return <div style={{ textAlign: 'center', padding: '3rem' }}>Carregando estoque...</div>;
-  }
-
   const filteredItems = items.filter(item => {
     const matchesTab = (item.sector === activeTab) || (!item.sector && activeTab === 'Clínica');
     const matchesSearch = item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (item.category && item.category.toLowerCase().includes(searchTerm.toLowerCase()));
     return matchesTab && matchesSearch;
   });
+
+  const inventoryPagination = usePagination(filteredItems, {
+    defaultPageSize: 20,
+    resetKey: `${activeTab}|${searchTerm}`
+  });
+
+  if (loading) {
+    return <div style={{ textAlign: 'center', padding: '3rem' }}>Carregando estoque...</div>;
+  }
 
   return (
     <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
@@ -134,10 +140,10 @@ const InventoryPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredItems.map((item, idx) => {
+                {inventoryPagination.pageItems.map((item, idx) => {
                   const isLowStock = item.quantity <= item.min_quantity;
                   return (
-                    <tr key={item.id} style={{ borderBottom: idx < filteredItems.length - 1 ? '1px solid var(--border)' : 'none' }}>
+                    <tr key={item.id} style={{ borderBottom: idx < inventoryPagination.pageItems.length - 1 ? '1px solid var(--border)' : 'none' }}>
                       <td style={{ padding: '1rem 1.5rem', fontWeight: '500', color: 'var(--text-primary)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                           <div style={{
@@ -246,6 +252,19 @@ const InventoryPage = () => {
           </div>
         )}
       </div>
+
+      <PaginationBar
+        page={inventoryPagination.page}
+        totalPages={inventoryPagination.totalPages}
+        totalItems={inventoryPagination.totalItems}
+        pageSize={inventoryPagination.pageSize}
+        startIndex={inventoryPagination.startIndex}
+        endIndex={inventoryPagination.endIndex}
+        onPageChange={inventoryPagination.setPage}
+        onPageSizeChange={inventoryPagination.setPageSize}
+        pageSizeOptions={[15, 20, 40, 80]}
+        itemLabel="itens"
+      />
 
       {showModal && (
         <AddInventoryModal 

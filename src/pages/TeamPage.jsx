@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { Users, Search, ShieldCheck, Check, X, Trash2 } from 'lucide-react';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 const TeamPage = () => {
   const [links, setLinks] = useState([]);
@@ -59,6 +60,11 @@ const TeamPage = () => {
     p.role?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const teamPagination = usePagination(filteredLinks, {
+    defaultPageSize: 20,
+    resetKey: searchTerm
+  });
+
   return (
     <div style={{ maxWidth: '1000px', margin: '0 auto', padding: '0.75rem' }}>
       <header className="header-responsive" style={{ marginBottom: '1rem' }}>
@@ -103,7 +109,7 @@ const TeamPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredLinks.map(link => (
+                {teamPagination.pageItems.map(link => (
                   <tr key={link.id} style={{ 
                     borderBottom: '1px solid var(--border)',
                     backgroundColor: link.status === 'pending' ? 'var(--warning-light)' : 'transparent'
@@ -195,6 +201,20 @@ const TeamPage = () => {
               </tbody>
             </table>
           </div>
+        )}
+        {!loading && (
+          <PaginationBar
+            page={teamPagination.page}
+            totalPages={teamPagination.totalPages}
+            totalItems={teamPagination.totalItems}
+            pageSize={teamPagination.pageSize}
+            startIndex={teamPagination.startIndex}
+            endIndex={teamPagination.endIndex}
+            onPageChange={teamPagination.setPage}
+            onPageSizeChange={teamPagination.setPageSize}
+            pageSizeOptions={[15, 20, 40, 80]}
+            itemLabel="acessos"
+          />
         )}
       </div>
     </div>

@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { sanitizeErrorMessage } from '../utils/errorPolicy';
 import { Save, AlertCircle, Check, Calendar as CalendarIcon, ChevronLeft, ChevronRight, X, Loader2 } from 'lucide-react';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 const MONTHS = [
   { key: 'jan', label: 'Jan' },
@@ -115,6 +116,11 @@ const ConvocationsPage = () => {
     }
   };
 
+  const convocationsPagination = usePagination(companies, {
+    defaultPageSize: 15,
+    resetKey: year
+  });
+
   if (loading) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%', flexDirection: 'column', gap: '1rem' }}>
@@ -175,7 +181,7 @@ const ConvocationsPage = () => {
               </tr>
             </thead>
             <tbody>
-              {companies.map(company => {
+              {convocationsPagination.pageItems.map(company => {
                 const record = convocations[company.id] || {};
                 
                 return (
@@ -242,7 +248,7 @@ const ConvocationsPage = () => {
 
         {/* Mobile View */}
         <div className="hide-on-desktop" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {companies.map(company => {
+          {convocationsPagination.pageItems.map(company => {
             const record = convocations[company.id] || {};
             
             return (
@@ -321,6 +327,19 @@ const ConvocationsPage = () => {
           )}
         </div>
       </div>
+
+      <PaginationBar
+        page={convocationsPagination.page}
+        totalPages={convocationsPagination.totalPages}
+        totalItems={convocationsPagination.totalItems}
+        pageSize={convocationsPagination.pageSize}
+        startIndex={convocationsPagination.startIndex}
+        endIndex={convocationsPagination.endIndex}
+        onPageChange={convocationsPagination.setPage}
+        onPageSizeChange={convocationsPagination.setPageSize}
+        pageSizeOptions={[10, 15, 30, 50]}
+        itemLabel="empresas"
+      />
     </div>
   );
 };

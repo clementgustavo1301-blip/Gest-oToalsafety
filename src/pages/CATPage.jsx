@@ -6,6 +6,7 @@ import {
   AlertTriangle, FileText, Search, Filter, 
   CheckCircle, Clock, X, Eye, Copy, Download, RefreshCw, Send, CheckCircle2, Printer 
 } from 'lucide-react';
+import PaginationBar, { usePagination } from '../components/PaginationBar';
 
 const CATPage = () => {
   const { userProfile } = useAuth();
@@ -121,6 +122,11 @@ const CATPage = () => {
     c.company_name?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const catsPagination = usePagination(filteredCats, {
+    defaultPageSize: 20,
+    resetKey: searchTerm
+  });
+
   return (
     <div style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
       
@@ -196,7 +202,7 @@ const CATPage = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredCats.map((cat) => {
+                {catsPagination.pageItems.map((cat) => {
                   const statusColors = getStatusColor(cat.status);
                   return (
                     <tr key={cat.id} style={{ borderBottom: '1px solid var(--border)' }}>
@@ -243,6 +249,21 @@ const CATPage = () => {
           </div>
         )}
       </div>
+
+      {!loading && !errorMsg && (
+        <PaginationBar
+          page={catsPagination.page}
+          totalPages={catsPagination.totalPages}
+          totalItems={catsPagination.totalItems}
+          pageSize={catsPagination.pageSize}
+          startIndex={catsPagination.startIndex}
+          endIndex={catsPagination.endIndex}
+          onPageChange={catsPagination.setPage}
+          onPageSizeChange={catsPagination.setPageSize}
+          pageSizeOptions={[15, 20, 40, 80]}
+          itemLabel="CATs"
+        />
+      )}
 
       {/* DETALHES DA CAT MODAL */}
       {selectedCat && (
