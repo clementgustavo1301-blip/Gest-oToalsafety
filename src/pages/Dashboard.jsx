@@ -1607,6 +1607,7 @@ const Dashboard = () => {
                 </p>
               </div>
             ) : (
+              <>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))', gap: '1rem' }}>
                 {expiredCompaniesPagination.pageItems.map(({ companyId, company, expiredItems, expiredPrograms, hasExpiredPrograms }) => (
                   <div
@@ -1733,6 +1734,7 @@ const Dashboard = () => {
                 scrollToTop={false}
                 compact={true}
               />
+              </>
             )}
           </div>
 
