@@ -98,7 +98,7 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
 
   useEffect(() => {
     let active = true;
-    Promise.all([getProfiles(), getTrainings(), getGroups()]).then(([p, t, g]) => {
+    Promise.all([getProfiles(), getTrainings({ forceRefresh: true }), getGroups()]).then(([p, t, g]) => {
       if (active) {
         setProfiles(p || []);
         setTrainings(t || []);

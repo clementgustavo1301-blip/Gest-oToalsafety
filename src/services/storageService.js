@@ -8,7 +8,7 @@ import { extractActivityTypeFromDescription, upsertActivityTypeTag } from '../ut
 const MEMORY_CACHE = new Map();
 const IN_FLIGHT = new Map();
 const CACHE_LISTENERS = new Set();
-const SESSION_CACHE_PREFIX = 'ts_swr_v1_';
+const SESSION_CACHE_PREFIX = 'ts_swr_v2_';
 const PERSISTED_KEYS = new Set(['groups', 'companies', 'contracts', 'deliverables', 'trainings', 'profiles']);
 const FRESH_TTL_MS = 25 * 1000; // 25s: retorno instantâneo sem rede
 const STALE_TTL_MS = 10 * 60 * 1000; // 10min: retorno instantâneo + revalidação silenciosa em background

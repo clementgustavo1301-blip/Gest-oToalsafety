@@ -629,22 +629,10 @@ export async function generateClientMonthlyReportPdf(params) {
     }
 
     if (calendarItems.length > 0) {
-      const calColumns = isMultiCompany
-        ? [
-            { header: 'Data / Horário', dataKey: 'dataHora' },
-            { header: 'Empresa', dataKey: 'empresa' },
-            { header: 'Tipo', dataKey: 'tipo' },
-            { header: 'Atividade / Observações', dataKey: 'atividade' },
-            { header: 'Responsável', dataKey: 'responsavel' },
-            { header: 'Status', dataKey: 'status' },
-          ]
-        : [
-            { header: 'Data / Horário', dataKey: 'dataHora' },
-            { header: 'Tipo', dataKey: 'tipo' },
-            { header: 'Atividade / Observações', dataKey: 'atividade' },
-            { header: 'Responsável', dataKey: 'responsavel' },
-            { header: 'Status', dataKey: 'status' },
-          ];
+      const calHeaders = isMultiCompany
+        ? ['Data / Horário', 'Empresa', 'Tipo', 'Atividade / Observações', 'Responsável', 'Status']
+        : ['Data / Horário', 'Tipo', 'Atividade / Observações', 'Responsável', 'Status'];
+      const statusColIndex = calHeaders.length - 1;
 
       const calBody = [];
       calendarItems.forEach((item) => {
@@ -667,7 +655,7 @@ export async function generateClientMonthlyReportPdf(params) {
           calBody.push([
             {
               content: formatPdfActionReportBlock(item.reportSummary),
-              colSpan: calColumns.length,
+              colSpan: calHeaders.length,
               __isReportDetail: true,
               styles: {
                 fillColor: [241, 245, 249],
@@ -703,7 +691,7 @@ export async function generateClientMonthlyReportPdf(params) {
         startY: y,
         margin: tableMargin,
         tableWidth: contentWidth,
-        columns: calColumns,
+        head: [calHeaders],
         body: calBody,
         styles: {
           fontSize: 7.4,
@@ -722,7 +710,7 @@ export async function generateClientMonthlyReportPdf(params) {
         alternateRowStyles: { fillColor: COLORS.slate50 },
         columnStyles: calColStyles,
         didParseCell: (hookData) => {
-          if (hookData.section === 'body' && !hookData.cell.raw?.__isReportDetail && hookData.column.dataKey === 'status') {
+          if (hookData.section === 'body' && !hookData.cell.raw?.__isReportDetail && hookData.column.index === statusColIndex) {
             const stStyle = getStatusCellStyle(hookData.cell.raw);
             Object.assign(hookData.cell.styles, stStyle);
           }
