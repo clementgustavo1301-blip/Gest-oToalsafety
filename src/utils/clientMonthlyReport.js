@@ -54,6 +54,106 @@ function cleanCalendarDescription(desc = '') {
   );
 }
 
+function splitNonEmptyLines(value) {
+  return String(value || '')
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function extractAgendaReportSummary(reportData) {
+  if (!reportData || typeof reportData !== 'object') return null;
+
+  const reportTitle = String(reportData.report_title || '').trim();
+  const reportNumber = String(reportData.report_number || '').trim();
+  const reportDate = String(reportData.report_date || '').trim();
+  const siteName = String(reportData.site_name || '').trim();
+  const observation = String(reportData.observation || '').trim();
+  const professionalName = String(reportData.technician_name || '').trim();
+  const professionalRole = String(reportData.technician_role || '').trim();
+  const professionalRegister = String(reportData.technician_register || '').trim();
+
+  const actions = (Array.isArray(reportData.actions) ? reportData.actions : [])
+    .map((action) => {
+      const actionText = String(action?.actionText || '').trim();
+      const justificationText = String(action?.justificationText || '').trim();
+      const irregularities = splitNonEmptyLines(action?.irregularities);
+      const recommendations = splitNonEmptyLines(action?.recommendations);
+      return {
+        actionText,
+        justificationText,
+        irregularities,
+        recommendations,
+      };
+    })
+    .filter(
+      (a) =>
+        Boolean(a.actionText) ||
+        Boolean(a.justificationText) ||
+        a.irregularities.length > 0 ||
+        a.recommendations.length > 0
+    );
+
+  const hasContent = actions.length > 0 || Boolean(observation);
+  if (!hasContent) return null;
+
+  const professionalParts = [];
+  if (professionalName) professionalParts.push(professionalName);
+  if (professionalRole) {
+    professionalParts.push(professionalName ? `— ${professionalRole}` : professionalRole);
+  }
+  const professionalBase = professionalParts.join(' ');
+  const professionalDisplay = professionalRegister
+    ? (professionalBase ? `${professionalBase} (${professionalRegister})` : professionalRegister)
+    : professionalBase;
+
+  return {
+    reportTitle,
+    reportNumber,
+    reportDate,
+    siteName,
+    observation,
+    professionalName,
+    professionalRole,
+    professionalRegister,
+    professionalDisplay,
+    actions,
+    hasContent,
+  };
+}
+
+export function formatAgendaReportPlainText(summary) {
+  if (!summary?.hasContent) return '';
+
+  const lines = [];
+  const titleText = summary.reportTitle || 'Relatório de Ações';
+  const numPart = summary.reportNumber ? ` Nº ${summary.reportNumber}` : '';
+  const sitePart = summary.siteName ? ` | Local: ${summary.siteName}` : '';
+  lines.push(`[Relatório: ${titleText}${numPart}${sitePart}]`);
+
+  summary.actions.forEach((a, idx) => {
+    lines.push(`Ação ${idx + 1}: ${a.actionText || 'Sem título'}`);
+    if (a.justificationText) {
+      lines.push(`  Justificativa: ${a.justificationText}`);
+    }
+    if (a.irregularities.length > 0) {
+      lines.push(`  Irregularidades: ${a.irregularities.join('; ')}`);
+    }
+    if (a.recommendations.length > 0) {
+      lines.push(`  Ações Recomendadas: ${a.recommendations.join('; ')}`);
+    }
+  });
+
+  if (summary.observation) {
+    lines.push(`Observações: ${summary.observation}`);
+  }
+  if (summary.professionalDisplay) {
+    lines.push(`Profissional: ${summary.professionalDisplay}`);
+  }
+
+  return lines.join('\n');
+}
+
 function resolvePeriodBounds({ periodMode = 'month', selectedMonth = '', dateFrom = '', dateTo = '' }) {
   const now = new Date();
   const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -223,6 +323,8 @@ export function filterClientReportData({
           company?.responsible ||
           'Não informado';
 
+        const reportSummary = extractAgendaReportSummary(t.reportData);
+
         return {
           id: t.id,
           companyId: t.companyId,
@@ -237,10 +339,14 @@ export function filterClientReportData({
           statusLabel: TRAINING_STATUS_LABELS[t.status] || t.status || 'Agendado',
           responsible: respName,
           description: cleanCalendarDescription(t.description),
+          reportSummary,
+          hasActionReport: Boolean(reportSummary?.hasContent),
         };
       })
       .sort((a, b) => (a.dateStr || '').localeCompare(b.dateStr || '') || collator.compare(a.companyName, b.companyName));
   }
+
+  const actionReportsCount = calendarItems.filter((i) => i.hasActionReport).length;
 
   const esocialS2240Rows = [];
   const esocialS2210Rows = [];
@@ -480,6 +586,7 @@ export function filterClientReportData({
     rangeEnd,
     competencias,
     calendarItems,
+    actionReportsCount,
     countsByCategory,
     esocialS2240Rows,
     esocialS2210Rows,
@@ -718,6 +825,7 @@ export async function generateClientMonthlyReport(params) {
       { h: 'Status', w: 15 },
       { h: 'Responsável', w: 26 },
       { h: 'Observações', w: 36 },
+      { h: 'Relatório de Ações (SST)', w: 54 },
     ];
     const calHead = headerBlock(`Atividades do Calendário — ${scopeTitle}`, subtitle, calCols.length);
     const calHeaderRow = calHead.rows.length + 1;
@@ -736,6 +844,7 @@ export async function generateClientMonthlyReport(params) {
         },
         { v: item.responsible, s: S.CELL },
         { v: item.description, s: S.CELL },
+        { v: formatAgendaReportPlainText(item.reportSummary) || '-', s: S.CELL },
       ]),
     ];
 

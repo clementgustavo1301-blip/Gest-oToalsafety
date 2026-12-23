@@ -139,6 +139,43 @@ function drawEmptyNotice(doc, y, message, tone = 'neutral') {
   return cursorY + 14;
 }
 
+function formatPdfActionReportBlock(summary) {
+  if (!summary?.hasContent) return '';
+
+  const lines = [];
+  const headerParts = ['RELATÓRIO DE AÇÕES'];
+  if (summary.reportNumber) {
+    headerParts[0] = `${headerParts[0]} (Nº ${summary.reportNumber})`;
+  }
+  if (summary.reportTitle) {
+    headerParts.push(`- ${summary.reportTitle}`);
+  }
+  const sitePart = summary.siteName ? ` | Local: ${summary.siteName}` : '';
+  lines.push(safePdfText(`${headerParts.join(' ')}${sitePart}`));
+
+  summary.actions.forEach((a, idx) => {
+    lines.push(safePdfText(`Ação ${idx + 1}: ${a.actionText || 'Sem título'}`));
+    if (a.justificationText) {
+      lines.push(`  ${safePdfText(`Justificativa: ${a.justificationText}`)}`);
+    }
+    if (a.irregularities.length > 0) {
+      lines.push(`  ${safePdfText(`Irregularidades: ${a.irregularities.join('; ')}`)}`);
+    }
+    if (a.recommendations.length > 0) {
+      lines.push(`  ${safePdfText(`Ações Recomendadas: ${a.recommendations.join('; ')}`)}`);
+    }
+  });
+
+  if (summary.observation) {
+    lines.push(safePdfText(`Observações: ${summary.observation}`));
+  }
+  if (summary.professionalDisplay) {
+    lines.push(safePdfText(`Profissional: ${summary.professionalDisplay}`));
+  }
+
+  return lines.join('\n');
+}
+
 function getStatusCellStyle(rawText) {
   const norm = String(rawText || '').toLowerCase();
   if (norm.includes('conclu') || norm.includes('enviado') || norm.includes('feito') || norm.includes('entregue') || norm.includes('vig')) {
@@ -609,17 +646,40 @@ export async function generateClientMonthlyReportPdf(params) {
             { header: 'Status', dataKey: 'status' },
           ];
 
-      const calBody = calendarItems.map((item) => {
+      const calBody = [];
+      calendarItems.forEach((item) => {
         const obsSuffix = item.description ? `\n${safePdfText(item.description)}` : '';
         const timeLine = item.time && item.time !== '-' ? `\n${safePdfText(item.time)}` : '';
-        return {
-          dataHora: `${formatDateBR(item.dateStr)}${timeLine}`,
-          empresa: safePdfText(item.companyName),
-          tipo: safePdfText(item.typeLabel),
-          atividade: `${safePdfText(item.title)}${obsSuffix}`,
-          responsavel: safePdfText(item.responsible),
-          status: safePdfText(item.statusLabel),
-        };
+        const dataHora = `${formatDateBR(item.dateStr)}${timeLine}`;
+        const empresa = safePdfText(item.companyName);
+        const tipo = safePdfText(item.typeLabel);
+        const atividade = `${safePdfText(item.title)}${obsSuffix}`;
+        const responsavel = safePdfText(item.responsible);
+        const status = safePdfText(item.statusLabel);
+
+        if (isMultiCompany) {
+          calBody.push([dataHora, empresa, tipo, atividade, responsavel, status]);
+        } else {
+          calBody.push([dataHora, tipo, atividade, responsavel, status]);
+        }
+
+        if (item.hasActionReport && item.reportSummary) {
+          calBody.push([
+            {
+              content: formatPdfActionReportBlock(item.reportSummary),
+              colSpan: calColumns.length,
+              __isReportDetail: true,
+              styles: {
+                fillColor: [241, 245, 249],
+                textColor: COLORS.slate700,
+                fontSize: 6.9,
+                cellPadding: { top: 2.2, right: 3, bottom: 2.2, left: 4.5 },
+                fontStyle: 'normal',
+                halign: 'left',
+              },
+            },
+          ]);
+        }
       });
 
       const calColStyles = isMultiCompany
@@ -662,9 +722,15 @@ export async function generateClientMonthlyReportPdf(params) {
         alternateRowStyles: { fillColor: COLORS.slate50 },
         columnStyles: calColStyles,
         didParseCell: (hookData) => {
-          if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
+          if (hookData.section === 'body' && !hookData.cell.raw?.__isReportDetail && hookData.column.dataKey === 'status') {
             const stStyle = getStatusCellStyle(hookData.cell.raw);
             Object.assign(hookData.cell.styles, stStyle);
+          }
+        },
+        didDrawCell: (hookData) => {
+          if (hookData.section === 'body' && hookData.cell.raw?.__isReportDetail) {
+            doc.setFillColor(...COLORS.teal);
+            doc.rect(hookData.cell.x, hookData.cell.y, 1.4, hookData.cell.height, 'F');
           }
         },
       });

@@ -940,6 +940,7 @@ const DeliverablesReportModal = ({ deliverables, companies, contracts, defaultCo
                   </span>
                   <span style={{ fontSize: '0.72rem', fontWeight: '700', color: 'var(--primary)' }}>
                     {clientPreview.calendarItems.length} registro(s)
+                    {clientPreview.actionReportsCount > 0 ? ` • ${clientPreview.actionReportsCount} com relatório SST` : ''}
                   </span>
                 </label>
 

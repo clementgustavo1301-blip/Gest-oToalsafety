@@ -533,6 +533,7 @@ function mapTraining(row) {
     externalCompanyName,
     demandType,
     activityType,
+    reportData: row.report_data && typeof row.report_data === 'object' ? row.report_data : null,
   };
 }
 

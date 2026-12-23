@@ -2,7 +2,7 @@
 // e upload de fotos comprimidas (via `browser-image-compression`) no Supabase Storage.
 import { supabase } from '../lib/supabase';
 import { compressFileForUpload } from '../utils/fileCompressor';
-import { uploadDocument, getDocumentUrl, deleteDocumentFromStorage } from './storageService';
+import { uploadDocument, getDocumentUrl, deleteDocumentFromStorage, invalidateStorageCache } from './storageService';
 
 export const PROFESSIONAL_ROLES = [
   { value: 'Técnico em Segurança do Trabalho', label: 'Técnico em Segurança do Trabalho', registerPlaceholder: 'Ex: SRTE / MTE N° 0009823/RN' },
@@ -274,6 +274,8 @@ export async function saveAgendaReport({
     .select('id, report_data')
     .single();
   if (error) throw error;
+
+  invalidateStorageCache(['trainings']);
 
   // Limpa fotos antigas removidas do relatório (best-effort)
   const pathsToDelete = [...new Set((removedStoragePaths || []).filter(Boolean))];
