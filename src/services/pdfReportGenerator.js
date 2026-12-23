@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { logoBase64 } from '../assets/logoBase64.js';
+import { resolvePhotoBase64 } from './agendaReportsService.js';
 
 /**
  * Desenha o cabeçalho padrão SGST em uma página específica do documento.
@@ -81,7 +82,25 @@ const drawHeader = (doc, pageNum, totalPagesExp, data) => {
   });
 };
 
-export const generateSSTReport = async (data) => {
+export const generateSSTReport = async (rawData) => {
+  // Resolve fotos vindas do Supabase Storage (URL/storagePath) para base64 antes de desenhar
+  const resolvedActions = Array.isArray(rawData.actions)
+    ? await Promise.all(
+        rawData.actions.map(async (action) => ({
+          ...action,
+          photos: Array.isArray(action.photos)
+            ? await Promise.all(
+                action.photos.map(async (photo) => {
+                  const base64 = await resolvePhotoBase64(photo);
+                  return { ...photo, base64 };
+                })
+              )
+            : [],
+        }))
+      )
+    : [];
+  const data = { ...rawData, actions: resolvedActions };
+
   const doc = new jsPDF('p', 'mm', 'a4');
   const margin = 10;
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -328,13 +347,24 @@ export const generateSSTReport = async (data) => {
   
   doc.setFontSize(9);
   doc.setFont('helvetica', 'bold');
-  doc.text(data.technicianName?.toUpperCase() || 'TÉCNICO', pageWidthCenter, startY + 5, { align: 'center' });
+  doc.text(data.technicianName?.toUpperCase() || 'PROFISSIONAL RESPONSÁVEL', pageWidthCenter, startY + 5, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.text('Técnico em Segurança do Trabalho', pageWidthCenter, startY + 9, { align: 'center' });
-  
-  const registerText = data.technicianRegister || 'MTE / SRTE N°';
-  doc.text(registerText, pageWidthCenter, startY + 13, { align: 'center' });
+  doc.setFontSize(7.5);
+  let sigY = startY + 9;
+  const roleText = (data.technicianRole || '').trim();
+  if (roleText) {
+    doc.text(roleText, pageWidthCenter, sigY, { align: 'center' });
+    sigY += 4;
+  }
+
+  const registerLines = String(data.technicianRegister || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  registerLines.forEach((line) => {
+    doc.text(line, pageWidthCenter, sigY, { align: 'center' });
+    sigY += 3.8;
+  });
 
   // Pós-processamento: Desenha o cabeçalho idêntico e consistente em todas as páginas geradas
   const totalPages = doc.internal.getNumberOfPages();

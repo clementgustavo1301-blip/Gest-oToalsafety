@@ -21,8 +21,9 @@ const chaveTempo = (t: string) =>
     .trim()
 
 export function tempoExposicao(exp: string | null | undefined): string | null {
-  if (!exp?.trim()) return ''
-  const n = chaveTempo(exp)
+  const raw = exp == null ? '' : String(exp)
+  if (!raw.trim()) return ''
+  const n = chaveTempo(raw)
   const achar = (k: string) => TEMPOS_EXPOSICAO.find((t) => chaveTempo(t) === k)
   return (
     achar(n) ??

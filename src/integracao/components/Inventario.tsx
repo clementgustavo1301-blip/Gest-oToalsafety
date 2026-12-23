@@ -22,11 +22,11 @@ function Campo({ rotulo, valor }: { rotulo: string; valor: string | null | undef
 }
 
 function RiscoBloco({ r, config, dados }: { r: Risco; config: Config; dados: Dados }) {
-  const agenteSgg = mapear(config.mapAgente, r.agente)
+  const agenteSgg = mapear(config.mapAgente, r.agente ?? '')
   const m = matrizDoRisco(dados, r)
   return (
     <div className="inv-risco">
-      <div className="inv-agente">{r.agente}</div>
+      <div className="inv-agente">{r.agente || '—'}</div>
       <Campo rotulo="Exposição" valor={r.exposicao} />
       <Campo rotulo="Tolerância" valor={r.tolerancia} />
       <Campo rotulo="Encontrado" valor={r.encontrado} />
@@ -67,15 +67,17 @@ function RiscoBloco({ r, config, dados }: { r: Risco; config: Config; dados: Dad
 
 /** Inventário de riscos de um cargo, no mesmo layout do PGR, + como cada risco vai para o SGG. */
 export function Inventario({ cargo, config, dados }: { cargo: Cargo; config: Config; dados: Dados }) {
+  const listaRiscos = Array.isArray(cargo?.riscos) ? cargo.riscos : []
+  const tipoDe = (r: Risco) => String(r?.tipo ?? '').trim() || 'Outros'
   const conhecidos = new Set(GRUPOS.map((g) => g.tipo))
   const grupos = [
     ...GRUPOS,
-    ...[...new Set(cargo.riscos.map((r) => r.tipo))].filter((t) => !conhecidos.has(t)).map((t) => ({ tipo: t, titulo: t.toUpperCase() })),
+    ...[...new Set(listaRiscos.map(tipoDe))].filter((t) => !conhecidos.has(t)).map((t) => ({ tipo: t, titulo: t.toUpperCase() })),
   ]
   return (
     <div className="inv">
       {grupos.map((g) => {
-        const riscos = cargo.riscos.filter((r) => r.tipo === g.tipo)
+        const riscos = listaRiscos.filter((r) => tipoDe(r) === g.tipo)
         if (!riscos.length) return null
         return (
           <section key={g.tipo} className="inv-grupo">

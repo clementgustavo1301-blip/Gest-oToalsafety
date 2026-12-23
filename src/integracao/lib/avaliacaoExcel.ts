@@ -55,7 +55,7 @@ function observacoes(r: Risco): string {
 }
 
 const data = (br: string | undefined) => {
-  const iso = isoDe(br)
+  const iso = isoDe(typeof br === 'string' ? br : undefined)
   if (!iso) return ''
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(y, m - 1, d)
@@ -75,11 +75,11 @@ export function planilhaAvaliacao(d: Dados, cfg: Config, setores?: SggSetor[], c
   let avaliacoes = 0
   let semMatriz = 0
   const niveisSemMatriz = new Set<string>()
-  const ini = data(d.empresa.pgr_inicio)
-  const fim = data(d.empresa.pgr_validade)
+  const ini = data(d?.empresa?.pgr_inicio)
+  const fim = data(d?.empresa?.pgr_validade)
   if (!ini || !fim) avisos.add('Datas do PGR não encontradas — preencha Data/Data Validade na planilha.')
-  for (const c of d.cargos) {
-    if (!c.riscos.length) continue
+  for (const c of Array.isArray(d?.cargos) ? d.cargos : []) {
+    if (!Array.isArray(c?.riscos) || !c.riscos.length) continue
     const sggCargo = cargos ? acharCargo(cargos, c) : undefined
     for (const s of setoresDoCargo(c, cfg)) {
       const sggSetor = setores?.find((x) => norm(x.setor) === norm(s))

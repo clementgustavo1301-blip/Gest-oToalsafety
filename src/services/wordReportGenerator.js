@@ -1,5 +1,6 @@
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, ImageRun, WidthType, AlignmentType, HeadingLevel, ShadingType, BorderStyle } from "docx";
 import { saveAs } from "file-saver";
+import { resolvePhotoBase64 } from "./agendaReportsService.js";
 
 function base64ToUint8Array(base64String) {
   if (!base64String) return new Uint8Array(0);
@@ -14,7 +15,25 @@ function base64ToUint8Array(base64String) {
   return bytes;
 }
 
-export const generateSSTWordReport = async (data) => {
+export const generateSSTWordReport = async (rawData) => {
+  // Resolve fotos vindas do Supabase Storage (URL/storagePath) para base64 antes de embutir no Word
+  const resolvedActions = Array.isArray(rawData.actions)
+    ? await Promise.all(
+        rawData.actions.map(async (action) => ({
+          ...action,
+          photos: Array.isArray(action.photos)
+            ? await Promise.all(
+                action.photos.map(async (photo) => {
+                  const base64 = await resolvePhotoBase64(photo);
+                  return { ...photo, base64 };
+                })
+              )
+            : [],
+        }))
+      )
+    : [];
+  const data = { ...rawData, actions: resolvedActions };
+
   const children = [];
 
   // Title section
@@ -342,26 +361,35 @@ export const generateSSTWordReport = async (data) => {
     new Paragraph({
       alignment: AlignmentType.CENTER,
       children: [
-        new TextRun({ text: data.technicianName?.toUpperCase() || 'TÉCNICO', bold: true })
+        new TextRun({ text: data.technicianName?.toUpperCase() || 'PROFISSIONAL RESPONSÁVEL', bold: true })
       ]
     })
   );
-  children.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      children: [
-        new TextRun({ text: "Técnico em Segurança do Trabalho", size: 18 }) // 9pt
-      ]
-    })
-  );
-  children.push(
-    new Paragraph({
-      alignment: AlignmentType.CENTER,
-      children: [
-        new TextRun({ text: data.technicianRegister || 'MTE / SRTE N°', size: 18 })
-      ]
-    })
-  );
+  const roleText = (data.technicianRole || '').trim();
+  if (roleText) {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        children: [
+          new TextRun({ text: roleText, size: 18 }) // 9pt
+        ]
+      })
+    );
+  }
+  const registerLines = String(data.technicianRegister || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  registerLines.forEach((line) => {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        children: [
+          new TextRun({ text: line, size: 18 })
+        ]
+      })
+    );
+  });
 
   const doc = new Document({
     sections: [

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useCadastro, useSggEstado } from '../api/queries'
+import { SggErro } from '../api/sgg'
 import { DataTable } from '../components/DataTable'
 import { helper } from '../lib/tabela'
 import { Inventario } from '../components/Inventario'
@@ -16,14 +17,18 @@ export function EtapaAvaliacoes({ dados, config }: { dados: Dados; config: Confi
   const { setores, cargos, avaliacoes } = useSggEstado(dados)
   const cad = useCadastro('avaliacao_de_riscos')
   const [sel, setSel] = useState<LinhaAvaliacao[]>([])
-  const comRisco = useMemo(() => dados.cargos.filter((c) => c.riscos.length), [dados])
+  const comRisco = useMemo(
+    () => (Array.isArray(dados?.cargos) ? dados.cargos : []).filter((c) => Array.isArray(c?.riscos) && c.riscos.length > 0),
+    [dados],
+  )
   const [funcao, setFuncao] = useState('')
   const cargoInv = comRisco.find((c) => c.cargo === funcao) ?? comRisco[0]
+  const ambientesCargoInv = Array.isArray(cargoInv?.ambientes) ? cargoInv.ambientes : []
   const planilha = useMemo(
     () => planilhaAvaliacao(dados, config, setores.data, cargos.data),
     [dados, config, setores.data, cargos.data],
   )
-  const nivelExemplo = [...new Set(dados.cargos.flatMap((c) => c.riscos.map((r) => r.nivel_risco)).filter(Boolean))].join(', ')
+  const nivelExemplo = [...new Set(comRisco.flatMap((c) => c.riscos.map((r) => r.nivel_risco)).filter(Boolean))].join(', ')
   const linhas = useMemo(
     () => planoAvaliacoes(dados, config, setores.data ?? [], cargos.data ?? [], avaliacoes.data ?? []),
     [dados, config, setores.data, cargos.data, avaliacoes.data],
@@ -35,8 +40,8 @@ export function EtapaAvaliacoes({ dados, config }: { dados: Dados; config: Confi
         h.accessor('status', { header: 'Status', cell: (i) => <Badge status={i.getValue()} titulo={i.row.original.motivo} /> }),
         h.accessor('setor', { header: 'Setor' }),
         h.accessor((r) => r.cargo.cargo, { id: 'cargo', header: 'Cargo' }),
-        h.accessor((r) => r.cargo.riscos.length, { id: 'n', header: 'Riscos' }),
-        h.accessor((r) => r.cargo.riscos.map((x) => x.agente).join('; '), {
+        h.accessor((r) => (Array.isArray(r.cargo?.riscos) ? r.cargo.riscos.length : 0), { id: 'n', header: 'Riscos' }),
+        h.accessor((r) => (Array.isArray(r.cargo?.riscos) ? r.cargo.riscos.map((x) => x.agente).filter(Boolean).join('; ') : ''), {
           id: 'agentes',
           header: 'Agentes',
           cell: (i) => <span className="texto-longo">{i.getValue()}</span>,
@@ -52,7 +57,9 @@ export function EtapaAvaliacoes({ dados, config }: { dados: Dados; config: Confi
   )
 
   const pend = setores.isPending || cargos.isPending || avaliacoes.isPending
-  const erro = setores.error ?? cargos.error ?? avaliacoes.error
+  const erroBase = setores.error ?? cargos.error
+  const erroAvaliacoesS006 = avaliacoes.error instanceof SggErro && avaliacoes.error.codigo === 'S006'
+  const erro = erroBase ?? avaliacoes.error
 
   return (
     <>
@@ -76,8 +83,8 @@ export function EtapaAvaliacoes({ dados, config }: { dados: Dados; config: Confi
           </label>
           {cargoInv && (
             <span className="muted">
-              {cargoInv.ghe && `${cargoInv.ghe} · `}CBO {cargoInv.cbo || 'não informado'} · setor principal {cargoInv.ambiente_principal}
-              {cargoInv.ambientes.length > 1 && ` · também: ${cargoInv.ambientes.filter((a) => a !== cargoInv.ambiente_principal).join(', ')}`}
+              {cargoInv.ghe && `${cargoInv.ghe} · `}CBO {cargoInv.cbo || 'não informado'} · setor principal {cargoInv.ambiente_principal || '—'}
+              {ambientesCargoInv.length > 1 && ` · também: ${ambientesCargoInv.filter((a) => a !== cargoInv.ambiente_principal).join(', ')}`}
             </span>
           )}
         </div>
@@ -127,7 +134,7 @@ export function EtapaAvaliacoes({ dados, config }: { dados: Dados; config: Confi
             disabled={!planilha.linhas.length}
             onClick={() =>
               baixarPlanilhaAvaliacao(
-                `exposicoes_importacao_${(dados.empresa.id_sgg ?? dados.empresa.cnpj).replace(/\D+/g, '')}.xlsx`,
+                `exposicoes_importacao_${String(dados.empresa?.id_sgg ?? dados.empresa?.cnpj ?? '').replace(/\D+/g, '')}.xlsx`,
                 planilha,
               )
             }
@@ -143,13 +150,35 @@ export function EtapaAvaliacoes({ dados, config }: { dados: Dados; config: Confi
       <Card titulo="Envio para o SGG (API)" extra={!pend && !erro ? <Resumo itens={linhas} /> : undefined}>
         {pend ? (
           <Carregando texto="Consultando avaliações no SGG…" />
+        ) : !erroBase && erroAvaliacoesS006 ? (
+          <div className="alerta alerta-aviso">
+            <div>
+              <b>Acesso restrito pela API do SGG (S006):</b> a chave configurada em <code>SGG_API_KEY</code> ainda não
+              possui permissão de <b>Avaliação de Riscos</b> no SGG. Isso não impede seu trabalho: use o botão{' '}
+              <b>Baixar planilha de avaliação (.xlsx)</b> no card acima para importar em{' '}
+              <i>SGG › Segurança › Exposição da Empresa - Avaliação de Riscos › Importar de EXCEL</i>, ou peça ao
+              administrador do SGG para liberar o módulo para o usuário da chave.
+            </div>
+            <div className="acao">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={avaliacoes.isFetching}
+                onClick={() => avaliacoes.refetch()}
+              >
+                {avaliacoes.isFetching ? 'Testando permissão…' : 'Testar permissão novamente'}
+              </button>
+            </div>
+          </div>
         ) : erro ? (
           <>
             <ErroBox erro={erro} />
-            <p className="aviso-box">
-              Envio direto bloqueado: a chave da API não tem permissão de <b>Avaliação de Riscos</b> no SGG. Use a{' '}
-              <b>planilha de importação</b> acima, ou libere a permissão para o usuário da chave.
-            </p>
+            {erro instanceof SggErro && erro.codigo === 'S006' && (
+              <p className="aviso-box">
+                Envio direto bloqueado: a chave da API não tem permissão de <b>Avaliação de Riscos</b> no SGG. Use a{' '}
+                <b>planilha de importação</b> acima, ou libere a permissão para o usuário da chave.
+              </p>
+            )}
           </>
         ) : (
           <>

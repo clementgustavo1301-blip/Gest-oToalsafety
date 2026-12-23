@@ -13,8 +13,8 @@ export const MATRIZ_ECOSAFETY = 'ECOSAFETY (PADRÃO)'
 export const PESOS_PROBABILIDADE = ['Rara', 'Pouco provável', 'Possível', 'Provável', 'Muito provável']
 export const PESOS_SEVERIDADE = ['Leve', 'Baixo', 'Moderado', 'Alto', 'Extremo']
 
-const chave = (s: string) =>
-  s
+const chave = (s: string | null | undefined) =>
+  String(s ?? '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim()

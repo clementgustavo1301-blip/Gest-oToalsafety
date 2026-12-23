@@ -12,7 +12,7 @@ export type Status = 'existe' | 'falta' | 'bloqueado'
 
 /** Normaliza nome p/ comparar: maiúsculas, sem acento, sem DE/DA/DO, espaços únicos. */
 export function norm(s: string | null | undefined) {
-  return (s ?? '')
+  return String(s ?? '')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toUpperCase()
@@ -32,8 +32,9 @@ export function isoDe(br: string | undefined) {
 export const idEmpresa = (d: Dados) => d.empresa.id_sgg ?? `CNPJ_CPF_${d.empresa.cnpj}`
 
 export function setoresDoCargo(c: Cargo, cfg: Config) {
-  if (cfg.escopoSetor === 'todos') return c.ambientes
-  return c.ambiente_principal ? [c.ambiente_principal] : c.ambientes.slice(0, 1)
+  const ambs = Array.isArray(c?.ambientes) ? c.ambientes : []
+  if (cfg.escopoSetor === 'todos') return ambs
+  return c.ambiente_principal ? [c.ambiente_principal] : ambs.slice(0, 1)
 }
 
 export function acharCargo(sgg: SggCargo[], c: Cargo) {
@@ -43,7 +44,10 @@ export function acharCargo(sgg: SggCargo[], c: Cargo) {
   return undefined
 }
 
-export const setoresSgg = (x: SggCargo) => (x.setor ?? '').split(',').map((s) => norm(s)).filter(Boolean)
+export const setoresSgg = (x: SggCargo) =>
+  (Array.isArray(x?.setor) ? x.setor : String(x?.setor ?? '').split(','))
+    .map((s) => norm(String(s)))
+    .filter(Boolean)
 
 // ---------------- Setores ----------------
 export interface LinhaSetor {
@@ -255,16 +259,21 @@ export function planoAvaliacoes(
   cargos: SggCargo[],
   avaliacoes: SggAvaliacao[],
 ): LinhaAvaliacao[] {
-  const data = isoDe(d.empresa.pgr_inicio)
-  const validade = isoDe(d.empresa.pgr_validade)
+  const data = isoDe(d.empresa?.pgr_inicio)
+  const validade = isoDe(d.empresa?.pgr_validade)
+  const listaCargosDados = Array.isArray(d?.cargos) ? d.cargos : []
+  const listaSetoresSgg = Array.isArray(setores) ? setores : []
+  const listaCargosSgg = Array.isArray(cargos) ? cargos : []
+  const listaAvaliacoesSgg = Array.isArray(avaliacoes) ? avaliacoes : []
   const out: LinhaAvaliacao[] = []
-  for (const c of d.cargos) {
-    if (!c.riscos.length) continue
+  for (const c of listaCargosDados) {
+    const riscosCargo = Array.isArray(c?.riscos) ? c.riscos : []
+    if (!riscosCargo.length) continue
     for (const s of setoresDoCargo(c, cfg)) {
-      const setor = setores.find((x) => norm(x.setor) === norm(s))
-      const cargo = acharCargo(cargos, c)
-      const existente = avaliacoes.find(
-        (a) => norm(a.setor) === norm(s) && (a.cargos ?? []).some((n) => norm(n) === norm(c.cargo)),
+      const setor = listaSetoresSgg.find((x) => norm(x.setor) === norm(s))
+      const cargo = acharCargo(listaCargosSgg, c)
+      const existente = listaAvaliacoesSgg.find(
+        (a) => norm(a.setor) === norm(s) && (Array.isArray(a?.cargos) ? a.cargos : []).some((n) => norm(n) === norm(c.cargo)),
       )
       let status: Status = existente ? 'existe' : 'falta'
       let motivo: string | undefined
@@ -289,7 +298,7 @@ export function planoAvaliacoes(
           ids_cargos: cargo?.id_cargo ?? '',
           data,
           data_validade: validade,
-          riscos: c.riscos.map((r) => riscoPayload(d, r, cfg)),
+          riscos: riscosCargo.map((r) => riscoPayload(d, r, cfg)),
         },
       })
     }
