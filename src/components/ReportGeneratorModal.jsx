@@ -39,7 +39,7 @@ const ReportGeneratorModal = ({ event, onClose, userProfile }) => {
     date: event?.date ? format(new Date(event.date + 'T12:00:00'), 'dd/MM/yyyy') : format(new Date(), 'dd/MM/yyyy'),
     companyName: event?.companyName || '',
     siteName: event?.companyName || '',
-    observation: 'Fica estabelecida a obrigatoriedade da elaboração e execução dos projetos de Sistema de Proteção Coletiva (SPQ), Instalações Elétricas Provisórias, aterramentos, área de Vivência, em estrita conformidade com as normas regulamentadoras vigentes.\n\nAlém disso, as demais solicitações conforme notificação do MTE.',
+    observation: '',
     technicianName: userProfile?.name || '',
     technicianRole: defaultRole,
     technicianRegister: ''
@@ -48,10 +48,10 @@ const ReportGeneratorModal = ({ event, onClose, userProfile }) => {
   const [actions, setActions] = useState([
     {
       id: 1,
-      actionText: event?.title || 'Visita preliminar para inspeções e adequações de ambiente',
-      justificationText: 'Adequar obra para futuras fiscalizações MTE',
-      irregularities: 'Falta de projetos como: canteiro de obras, instalações elétricas provisórias, projetos SPQ, projetos de aterramentos.\nÁreas com risco de queda, guarda corpo não adequado, sem fixações corretas, sem comprovação de eficiência.',
-      recommendations: 'Colocar guarda-corpo nos locais e/ou subir alvenaria como prioridade.\nAdequar guarda corpo conforme niveis relatados nos anexos da norma descrito em item primario',
+      actionText: event?.title || '',
+      justificationText: '',
+      irregularities: '',
+      recommendations: '',
       photos: []
     }
   ]);
@@ -180,7 +180,7 @@ const ReportGeneratorModal = ({ event, onClose, userProfile }) => {
       ...prev,
       {
         id: newId,
-        actionText: 'Nova Ação',
+        actionText: '',
         justificationText: '',
         irregularities: '',
         recommendations: '',
@@ -224,9 +224,9 @@ const ReportGeneratorModal = ({ event, onClose, userProfile }) => {
       return { ok: true, actions: syncedActions };
     } catch (error) {
       console.error('Erro ao salvar relatório da agenda:', error);
-      const isMissingTable = error?.code === '42P01' || /agenda_reports/i.test(String(error?.message || ''));
-      const text = isMissingTable
-        ? 'Tabela agenda_reports ainda não criada no Supabase. Rode o SQL supabase/agenda_reports.sql para salvar.'
+      const isMissingColumn = error?.code === '42703' || /report_data/i.test(String(error?.message || ''));
+      const text = isMissingColumn
+        ? 'Coluna report_data ainda não encontrada em trainings. Execute: ALTER TABLE public.trainings ADD COLUMN IF NOT EXISTS report_data jsonb;'
         : (error?.message || 'Não foi possível salvar o relatório no banco.');
       setSaveFeedback({ type: silentOnError ? 'warning' : 'error', text });
       return { ok: false, actions };
@@ -372,16 +372,16 @@ const ReportGeneratorModal = ({ event, onClose, userProfile }) => {
                   <div style={{ padding: '1.5rem', backgroundColor: '#fff', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
                     <div>
                       <label className="modal-label">Ação / Título</label>
-                      <input type="text" className="modal-input" value={action.actionText} onChange={(e) => handleActionChange(action.id, 'actionText', e.target.value)} />
+                      <input type="text" className="modal-input" placeholder="Descreva a ação realizada..." value={action.actionText} onChange={(e) => handleActionChange(action.id, 'actionText', e.target.value)} />
                     </div>
                     <div>
                       <label className="modal-label">Justificativa da ação</label>
-                      <input type="text" className="modal-input" value={action.justificationText} onChange={(e) => handleActionChange(action.id, 'justificationText', e.target.value)} />
+                      <input type="text" className="modal-input" placeholder="Justificativa da ação (opcional)..." value={action.justificationText} onChange={(e) => handleActionChange(action.id, 'justificationText', e.target.value)} />
                     </div>
 
                     <div>
                       <label className="modal-label">Irregularidades apontadas (uma por linha)</label>
-                      <textarea className="modal-input" rows="3" value={action.irregularities} onChange={(e) => handleActionChange(action.id, 'irregularities', e.target.value)} />
+                      <textarea className="modal-input" rows="3" placeholder="Descreva as irregularidades apontadas (uma por linha)..." value={action.irregularities} onChange={(e) => handleActionChange(action.id, 'irregularities', e.target.value)} />
                     </div>
 
                     {/* Seção de Fotos da Ação */}
@@ -443,7 +443,7 @@ const ReportGeneratorModal = ({ event, onClose, userProfile }) => {
 
                     <div>
                       <label className="modal-label">Ação recomendada (uma por linha)</label>
-                      <textarea className="modal-input" rows="3" value={action.recommendations} onChange={(e) => handleActionChange(action.id, 'recommendations', e.target.value)} />
+                      <textarea className="modal-input" rows="3" placeholder="Descreva as ações recomendadas (uma por linha)..." value={action.recommendations} onChange={(e) => handleActionChange(action.id, 'recommendations', e.target.value)} />
                     </div>
                   </div>
                 )}
@@ -454,7 +454,7 @@ const ReportGeneratorModal = ({ event, onClose, userProfile }) => {
           <div style={{ borderTop: '2px dashed var(--border)', paddingTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div>
               <label className="modal-label">Observações (Caixa Branca)</label>
-              <textarea className="modal-input" name="observation" rows="4" value={formData.observation} onChange={handleChange} />
+              <textarea className="modal-input" name="observation" rows="4" placeholder="Observações gerais do relatório (opcional)..." value={formData.observation} onChange={handleChange} />
             </div>
           </div>
 

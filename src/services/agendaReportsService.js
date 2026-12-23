@@ -1,4 +1,4 @@
-// Serviço de persistência dos Relatórios da Agenda (tabela `agenda_reports`)
+// Serviço de persistência dos Relatórios da Agenda (coluna `trainings.report_data`)
 // e upload de fotos comprimidas (via `browser-image-compression`) no Supabase Storage.
 import { supabase } from '../lib/supabase';
 import { compressFileForUpload } from '../utils/fileCompressor';
@@ -119,28 +119,27 @@ export async function resolvePhotoBase64(photo) {
 }
 
 /**
- * Busca o relatório salvo mais recente de um agendamento da Agenda (`training_id`).
- * Retorna `null` se não houver registro ou se a tabela ainda não tiver sido criada.
+ * Busca o relatório salvo diretamente na coluna `report_data` do agendamento (`trainings`).
+ * Retorna `null` se não houver relatório salvo ou se a coluna ainda não existir.
  */
 export async function getAgendaReportByTrainingId(trainingId) {
   if (!trainingId) return null;
   try {
     const { data, error } = await supabase
-      .from('agenda_reports')
-      .select('*')
-      .eq('training_id', trainingId)
-      .order('updated_at', { ascending: false })
-      .limit(1)
+      .from('trainings')
+      .select('id, report_data')
+      .eq('id', trainingId)
       .maybeSingle();
 
     if (error) {
-      if (error.code === '42P01') return null;
+      if (error.code === '42703') return null;
       throw error;
     }
-    if (!data) return null;
+    const reportData = data?.report_data;
+    if (!reportData || typeof reportData !== 'object') return null;
 
-    const actions = Array.isArray(data.actions)
-      ? data.actions.map((action, idx) => ({
+    const actions = Array.isArray(reportData.actions)
+      ? reportData.actions.map((action, idx) => ({
           id: action.id ?? idx + 1,
           actionText: action.actionText || '',
           justificationText: action.justificationText || '',
@@ -165,7 +164,8 @@ export async function getAgendaReportByTrainingId(trainingId) {
       : [];
 
     return {
-      ...data,
+      id: data.id,
+      ...reportData,
       actions,
     };
   } catch (err) {
@@ -176,16 +176,19 @@ export async function getAgendaReportByTrainingId(trainingId) {
 
 /**
  * Envia fotos novas (já comprimidas) para o Supabase Storage em `agenda-reports/<trainingId>/`
- * e salva/atualiza o relatório em `public.agenda_reports` sem armazenar base64 no banco.
+ * e salva o relatório na coluna `public.trainings.report_data` sem armazenar base64 no banco.
  */
 export async function saveAgendaReport({
-  reportId = null,
   event = null,
   formData,
   actions = [],
   removedStoragePaths = [],
 }) {
-  const folder = `agenda-reports/${event?.id || 'avulso'}`;
+  if (!event?.id) {
+    throw new Error('Este relatório precisa estar vinculado a um agendamento para ser salvo.');
+  }
+
+  const folder = `agenda-reports/${event.id}`;
   const persistedActions = [];
   const stateActions = [];
 
@@ -249,13 +252,10 @@ export async function saveAgendaReport({
     userId = null;
   }
 
-  const payload = {
-    training_id: event?.id || null,
-    company_id: event?.companyId || null,
+  const reportData = {
     report_title: formData.reportTitle || 'RELATÓRIO DE AÇÕES DE SST',
     report_number: formData.reportNumber || null,
     report_date: formData.date || null,
-    event_date: event?.date || null,
     company_name: formData.companyName || null,
     site_name: formData.siteName || null,
     observation: formData.observation || null,
@@ -263,27 +263,17 @@ export async function saveAgendaReport({
     technician_role: formData.technicianRole || null,
     technician_register: formData.technicianRegister || null,
     actions: persistedActions,
+    updated_at: new Date().toISOString(),
+    updated_by: userId,
   };
 
-  let savedRow = null;
-  if (reportId) {
-    const { data, error } = await supabase
-      .from('agenda_reports')
-      .update(payload)
-      .eq('id', reportId)
-      .select('*')
-      .single();
-    if (error) throw error;
-    savedRow = data;
-  } else {
-    const { data, error } = await supabase
-      .from('agenda_reports')
-      .insert([{ ...payload, created_by: userId }])
-      .select('*')
-      .single();
-    if (error) throw error;
-    savedRow = data;
-  }
+  const { data, error } = await supabase
+    .from('trainings')
+    .update({ report_data: reportData })
+    .eq('id', event.id)
+    .select('id, report_data')
+    .single();
+  if (error) throw error;
 
   // Limpa fotos antigas removidas do relatório (best-effort)
   const pathsToDelete = [...new Set((removedStoragePaths || []).filter(Boolean))];
@@ -292,7 +282,7 @@ export async function saveAgendaReport({
   }
 
   return {
-    report: savedRow,
+    report: { id: data.id, ...(data.report_data || reportData) },
     actions: stateActions,
   };
 }
