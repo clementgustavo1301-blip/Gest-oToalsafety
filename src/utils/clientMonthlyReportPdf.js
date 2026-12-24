@@ -1,72 +1,47 @@
-// Gerador Executivo Minimalista em PDF do Relatório Mensal / Por Período para Empresa Cliente
-// Integra Entregáveis (PGR, PCMSO, LTCAT, LI, LP), Calendário (com Relatório de Ações SST sem fotos),
-// Exames Realizados (SGG) e eSocial (S-2240 e S-2210).
+// Relatório de Atividades e Entregáveis em PDF para a empresa cliente (mensal ou por período).
+// Este arquivo define o conteúdo de cada seção; os componentes visuais ficam em pdfReportKit.js.
 import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { logoBase64 } from '../assets/logoBase64.js';
 import { filterClientReportData } from './clientMonthlyReport';
+import {
+  buildDetailRows,
+  cleanText,
+  createReportContext,
+  drawClosingNote,
+  drawCoverHeader,
+  drawEmptyNotice,
+  drawIdentity,
+  drawKpiCards,
+  drawPageChrome,
+  drawSection,
+  drawStats,
+  drawSubheading,
+  drawTable,
+  endSection,
+  measureStats,
+  plural,
+  prepareTable,
+} from './pdfReportKit';
 
 const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
 
-const PAGE_MARGIN_X = 15;
-const RUNNING_TOP_Y = 21;
-const BOTTOM_MARGIN = 17;
+const REPORT_TITLE = 'Relatório de Atividades e Entregáveis';
+const ISSUER = 'TotalSafety & EcoClinic';
+const UNDEFINED_PERSON = 'Não definido';
 
-// Paleta minimalista e coesa: grafite, cinzas suaves e um único acento institucional (verde-petróleo)
-const COLORS = {
-  brand: [15, 118, 110],       // #0f766e Acento institucional principal
-  brandDark: [17, 94, 89],     // #115e59 Acento escuro
-  brandSoft: [240, 253, 250],  // #f0fdfa Fundo suave institucional
-  ink: [15, 23, 42],           // #0f172a Texto principal
-  inkSecondary: [51, 65, 85],  // #334155 Texto secundário
-  inkMuted: [100, 116, 139],   // #64748b Legendas, rótulos e rodapé
-  inkLight: [148, 163, 184],   // #94a3b8 Detalhes sutis
-  line: [226, 232, 240],       // #e2e8f0 Linhas divisórias finas
-  lineStrong: [203, 213, 225], // #cbd5e1 Divisória de cabeçalho de tabela
-  surface: [248, 250, 252],    // #f8fafc Superfície neutra clara
-  headFill: [241, 245, 249],   // #f1f5f9 Cabeçalho minimalista das tabelas
-  white: [255, 255, 255],
-  // Semânticos discretos (status)
-  green: [21, 128, 61],
-  greenSoft: [240, 253, 244],
-  amber: [180, 83, 9],
-  amberSoft: [255, 251, 235],
-  red: [185, 28, 28],
-  redSoft: [254, 242, 242],
-};
-
-function safePdfText(value) {
-  if (value === null || value === undefined) return '';
-  return String(value)
-    .replace(/≤/g, '<=')
-    .replace(/≥/g, '>=')
-    .replace(/→/g, '->')
-    .replace(/[–—]/g, '-')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/•/g, '|')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function plural(count, singular, pluralWord) {
-  return `${count} ${count === 1 ? singular : pluralWord}`;
-}
+// Área útil do logotipo dentro do PNG (o restante é margem transparente)
+const LOGO = { data: logoBase64, visible: { x: 0.14, y: 0.172, w: 0.737, h: 0.572 } };
 
 function formatDateBR(val) {
-  if (!val) return '-';
-  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+  if (!val) return '–';
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return '–';
     const d = String(val.getDate()).padStart(2, '0');
     const m = String(val.getMonth() + 1).padStart(2, '0');
-    const y = val.getFullYear();
-    return `${d}/${m}/${y}`;
+    return `${d}/${m}/${val.getFullYear()}`;
   }
   const str = String(val).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-    return str.split('-').reverse().join('/');
-  }
-  return safePdfText(str) || '-';
+  return /^\d{4}-\d{2}-\d{2}/.test(str) ? str.slice(0, 10).split('-').reverse().join('/') : str;
 }
 
 function slugify(text) {
@@ -81,990 +56,478 @@ function formatNow() {
   return `${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-function ensureSpace(doc, currentY, neededHeight) {
-  const pageHeight = doc.internal.pageSize.getHeight();
-  if (currentY + neededHeight > pageHeight - BOTTOM_MARGIN) {
-    doc.addPage();
-    return RUNNING_TOP_Y;
-  }
-  return currentY;
+const isDefined = (name) => Boolean(name && name.trim() && name !== UNDEFINED_PERSON);
+
+/** Responsável do grupo ou, na falta dele, os nomes cadastrados nas próprias empresas. */
+function resolvePeople(fromGroup, companyNames) {
+  if (isDefined(fromGroup)) return fromGroup;
+  const names = [...new Set(companyNames.filter(isDefined).map((n) => n.trim()))].sort(collator.compare);
+  if (names.length === 0) return UNDEFINED_PERSON;
+  if (names.length <= 3) return names.join(', ');
+  return `${names.slice(0, 2).join(', ')} e mais ${names.length - 2}`;
 }
 
-function drawSectionHeader(doc, y, title, metaText = '') {
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const contentWidth = pageWidth - (PAGE_MARGIN_X * 2);
-  const cursorY = ensureSpace(doc, y, 20);
+const technicianOf = (comp) => comp.tecnicoResponsavel || comp.responsible;
+const supervisorOf = (comp) => comp.supervisor || comp.supportResponsible;
 
-  // Pequeno marcador vertical minimalista na cor da marca
-  doc.setFillColor(...COLORS.brand);
-  doc.roundedRect(PAGE_MARGIN_X, cursorY + 0.6, 1.4, 4.4, 0.5, 0.5, 'F');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(...COLORS.ink);
-  doc.text(safePdfText(title), PAGE_MARGIN_X + 4, cursorY + 4.1);
-
-  if (metaText) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.6);
-    doc.setTextColor(...COLORS.inkMuted);
-    doc.text(safePdfText(metaText), PAGE_MARGIN_X + contentWidth, cursorY + 4.1, { align: 'right' });
+function buildIdentity({ targetCompanies, selectedGroup, selectedGroupName, periodLabel }) {
+  if (targetCompanies.length === 1) {
+    const [comp] = targetCompanies;
+    const groupName = comp.groupName && comp.groupName !== 'Sem Grupo' ? comp.groupName : '';
+    return {
+      eyebrow: 'EMPRESA CLIENTE',
+      name: comp.name || 'Empresa',
+      fields: [
+        { label: 'CNPJ', value: comp.cnpj || 'Não informado' },
+        { label: 'Período de referência', value: periodLabel },
+        ...(groupName ? [{ label: 'Grupo econômico', value: groupName }] : []),
+        { label: 'Técnico responsável', value: technicianOf(comp) || selectedGroup?.tecnicoResponsavel || UNDEFINED_PERSON },
+        { label: 'Supervisor de SST', value: supervisorOf(comp) || selectedGroup?.supervisor || UNDEFINED_PERSON },
+      ],
+    };
   }
-
-  doc.setDrawColor(...COLORS.line);
-  doc.setLineWidth(0.2);
-  doc.line(PAGE_MARGIN_X, cursorY + 6.8, PAGE_MARGIN_X + contentWidth, cursorY + 6.8);
-
-  return cursorY + 10;
-}
-
-function drawEmptyNotice(doc, y, message) {
-  const cursorY = ensureSpace(doc, y, 10);
-  doc.setFont('helvetica', 'italic');
-  doc.setFontSize(7.8);
-  doc.setTextColor(...COLORS.inkMuted);
-  doc.text(safePdfText(message), PAGE_MARGIN_X + 1, cursorY + 3.5);
-  return cursorY + 10;
-}
-
-function drawSoftCallout(doc, y, title, lines) {
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const contentWidth = pageWidth - (PAGE_MARGIN_X * 2);
-  const lineH = 3.9;
-  const boxH = 8 + (lines.length * lineH);
-  const cursorY = ensureSpace(doc, y, boxH + 4);
-
-  doc.setFillColor(...COLORS.surface);
-  doc.roundedRect(PAGE_MARGIN_X, cursorY, contentWidth, boxH, 1.5, 1.5, 'F');
-
-  doc.setFillColor(...COLORS.brand);
-  doc.rect(PAGE_MARGIN_X, cursorY, 1.2, boxH, 'F');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.4);
-  doc.setTextColor(...COLORS.brandDark);
-  doc.text(safePdfText(title), PAGE_MARGIN_X + 4.2, cursorY + 4.8);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.3);
-  doc.setTextColor(...COLORS.inkSecondary);
-  lines.forEach((line, idx) => {
-    doc.text(line, PAGE_MARGIN_X + 4.2, cursorY + 9.1 + (idx * lineH));
-  });
-
-  return cursorY + boxH + 4.5;
-}
-
-function formatPdfActionReportBlock(summary) {
-  if (!summary?.hasContent) return '';
-
-  const lines = [];
-  const headerParts = ['Relatório de Ações'];
-  if (summary.reportNumber) {
-    headerParts[0] = `${headerParts[0]} (Nº ${summary.reportNumber})`;
-  }
-  if (summary.reportTitle) {
-    headerParts.push(`- ${summary.reportTitle}`);
-  }
-  const sitePart = summary.siteName ? ` | Local: ${summary.siteName}` : '';
-  lines.push(safePdfText(`${headerParts.join(' ')}${sitePart}`));
-
-  summary.actions.forEach((a, idx) => {
-    lines.push(safePdfText(`Ação ${idx + 1}: ${a.actionText || 'Sem título'}`));
-    if (a.justificationText) {
-      lines.push(`  ${safePdfText(`Justificativa: ${a.justificationText}`)}`);
-    }
-    if (a.irregularities.length > 0) {
-      lines.push(`  ${safePdfText(`Irregularidades: ${a.irregularities.join('; ')}`)}`);
-    }
-    if (a.recommendations.length > 0) {
-      lines.push(`  ${safePdfText(`Recomendações: ${a.recommendations.join('; ')}`)}`);
-    }
-  });
-
-  if (summary.observation) {
-    lines.push(safePdfText(`Observações: ${summary.observation}`));
-  }
-  if (summary.professionalDisplay) {
-    lines.push(safePdfText(`Profissional: ${summary.professionalDisplay}`));
-  }
-
-  return lines.join('\n');
-}
-
-function getStatusCellStyle(rawText) {
-  const norm = String(rawText || '').toLowerCase();
-  if (norm.includes('conclu') || norm.includes('enviado') || norm.includes('feito') || norm.includes('entregue') || norm.includes('vig')) {
-    return { textColor: COLORS.green, fillColor: COLORS.greenSoft, fontStyle: 'bold' };
-  }
-  if (norm.includes('vencid') || norm.includes('nao feito') || norm.includes('não feito')) {
-    return { textColor: COLORS.red, fillColor: COLORS.redSoft, fontStyle: 'bold' };
-  }
-  if (norm.includes('sem eventos')) {
-    return { textColor: COLORS.inkMuted, fillColor: COLORS.surface, fontStyle: 'normal' };
-  }
-  return { textColor: COLORS.amber, fillColor: COLORS.amberSoft, fontStyle: 'bold' };
-}
-
-// Desenha apenas linhas horizontais finas nas tabelas (estética editorial minimalista)
-function drawMinimalRowRule(doc, hookData) {
-  const { cell, section } = hookData;
-  if (section === 'head') {
-    doc.setDrawColor(...COLORS.lineStrong);
-    doc.setLineWidth(0.3);
-    doc.line(cell.x, cell.y + cell.height, cell.x + cell.width, cell.y + cell.height);
-  } else if (section === 'body') {
-    doc.setDrawColor(...COLORS.line);
-    doc.setLineWidth(0.15);
-    doc.line(cell.x, cell.y + cell.height, cell.x + cell.width, cell.y + cell.height);
-  }
-}
-
-function buildMinimalTableBase(startY, tableMargin, contentWidth) {
   return {
-    startY,
-    margin: tableMargin,
-    tableWidth: contentWidth,
-    theme: 'plain',
-    styles: {
-      fontSize: 7.4,
-      cellPadding: { top: 2.5, right: 2.2, bottom: 2.5, left: 2.2 },
-      overflow: 'linebreak',
-      textColor: COLORS.ink,
-      lineWidth: 0,
-      valign: 'middle',
-    },
-    headStyles: {
-      fillColor: COLORS.headFill,
-      textColor: COLORS.inkSecondary,
-      fontStyle: 'bold',
-      fontSize: 7.1,
-      cellPadding: { top: 2.4, right: 2.2, bottom: 2.4, left: 2.2 },
-    },
+    eyebrow: selectedGroup?.name ? 'GRUPO ECONÔMICO' : 'ESCOPO CONSOLIDADO',
+    name: selectedGroup?.name || selectedGroupName || 'Todas as Empresas',
+    fields: [
+      { label: 'Unidades contempladas', value: plural(targetCompanies.length, 'unidade', 'unidades') },
+      { label: 'Período de referência', value: periodLabel },
+      { label: 'Técnico responsável', value: resolvePeople(selectedGroup?.tecnicoResponsavel, targetCompanies.map(technicianOf)) },
+      { label: 'Supervisor de SST', value: resolvePeople(selectedGroup?.supervisor, targetCompanies.map(supervisorOf)) },
+    ],
   };
+}
+
+function buildKpis(data, options) {
+  const { calendarItems, sggExamsSummary, esocialS2240Rows, esocialS2210Rows, deliverableRows, programRevisionsInPeriod } = data;
+  const cards = [];
+
+  if (options.includeCalendar) {
+    const done = calendarItems.filter((i) => i.statusKey === 'concluido').length;
+    const scheduled = calendarItems.filter((i) => i.statusKey === 'agendado').length;
+    const others = calendarItems.length - done - scheduled;
+    const reports = calendarItems.filter((i) => i.hasActionReport).length;
+    cards.push({
+      icon: 'check',
+      value: done,
+      label: 'Atividades realizadas',
+      note: reports > 0 ? `${plural(reports, 'relatório', 'relatórios')} de ações SST` : 'Concluídas no período',
+    });
+    if (!options.onlyCompletedCalendar) {
+      cards.push({
+        icon: 'clock',
+        value: scheduled,
+        label: 'Atividades agendadas',
+        note: others > 0 ? `Mais ${others} em outros status` : 'Programadas no período',
+      });
+    }
+  }
+  if (options.includeSggExams) {
+    cards.push({
+      icon: 'exam',
+      value: sggExamsSummary.totalExams,
+      label: 'Exames ocupacionais realizados',
+      note: sggExamsSummary.totalExams > 0
+        ? `${plural(sggExamsSummary.totalClinical, 'clínico', 'clínicos')} e ${plural(sggExamsSummary.totalComplementary, 'complementar', 'complementares')}`
+        : 'Sem registros no período',
+    });
+  }
+  const esocialTotal = esocialS2240Rows.length + esocialS2210Rows.length;
+  if (options.includeEsocial && esocialTotal > 0) {
+    cards.push({
+      icon: 'shield',
+      value: esocialTotal,
+      label: 'Eventos enviados ao eSocial',
+      note: [
+        esocialS2240Rows.length > 0 ? `S-2240: ${esocialS2240Rows.length}` : '',
+        esocialS2210Rows.length > 0 ? `S-2210: ${esocialS2210Rows.length}` : '',
+      ].filter(Boolean).join('  •  '),
+    });
+  }
+  if (options.includeDeliverables && deliverableRows.length > 0) {
+    cards.push({ icon: 'document', value: deliverableRows.length, label: 'Programas e laudos vigentes', note: 'Documentos em vigência' });
+    if (programRevisionsInPeriod.length > 0) {
+      cards.push({ icon: 'revision', value: programRevisionsInPeriod.length, label: 'Revisões realizadas', note: 'PGR e PCMSO no período' });
+    }
+  }
+  return cards;
+}
+
+// ---------------------------------------------------------------------------
+// Seções
+// ---------------------------------------------------------------------------
+function renderCompanySummary(ctx, data, options) {
+  const { targetCompanies, selectedGroup, calendarItems, deliverableRows, sggExamsDailyRows, esocialS2240Rows, esocialS2210Rows } = data;
+  const countBy = (rows) => {
+    const map = new Map();
+    rows.forEach((r) => map.set(r.companyId, (map.get(r.companyId) || 0) + (r.totalExams ?? 1)));
+    return map;
+  };
+  const byCategory = (category) => countBy(calendarItems.filter((i) => i.category === category));
+
+  const metrics = [
+    options.includeDeliverables && { title: 'Vigentes', counts: countBy(deliverableRows) },
+    options.includeCalendar && options.includeTrainings && { title: 'Trein.', counts: byCategory('treinamento') },
+    options.includeCalendar && options.includePericia && { title: 'Perícia', counts: byCategory('pericia_judicial') },
+    options.includeCalendar && options.includeMonitoramento && { title: 'Monit.', counts: byCategory('monitoramento') },
+    options.includeCalendar && options.includeOtherCalendar && { title: 'Outros', counts: byCategory('outros') },
+    options.includeSggExams && { title: 'Exames', counts: countBy(sggExamsDailyRows) },
+    esocialS2240Rows.length > 0 && { title: 'S-2240', counts: countBy(esocialS2240Rows) },
+    esocialS2210Rows.length > 0 && { title: 'S-2210', counts: countBy(esocialS2210Rows) },
+  ].filter(Boolean);
+
+  const rows = [];
+  let currentGroup = null;
+  targetCompanies.forEach((comp) => {
+    if (!selectedGroup && comp.groupName !== currentGroup) {
+      currentGroup = comp.groupName;
+      rows.push({ type: 'group', text: currentGroup === 'Sem Grupo' ? 'Empresas sem grupo' : `Grupo ${currentGroup}` });
+    }
+    rows.push({
+      cells: [
+        [comp.name || 'N/A', comp.cnpj ? `CNPJ ${comp.cnpj}` : ''].filter(Boolean).join('\n'),
+        ...metrics.map((m) => String(m.counts.get(comp.id) || 0)),
+      ],
+    });
+  });
+  rows.push({
+    type: 'total',
+    cells: ['Total geral', ...metrics.map((m) => String([...m.counts.values()].reduce((a, b) => a + b, 0)))],
+  });
+
+  const table = prepareTable(ctx, {
+    columns: [
+      { title: 'Empresa', kind: 'stack' },
+      ...metrics.map((m) => ({ title: m.title, fit: true, align: 'right' })),
+    ],
+    rows,
+  });
+  drawSection(ctx, {
+    icon: 'building',
+    title: 'Resumo por Empresa',
+    count: plural(targetCompanies.length, 'empresa', 'empresas'),
+    need: table.leadHeight,
+  });
+  drawTable(ctx, table);
+  endSection(ctx);
+}
+
+/** Descrição da atividade e relatório de ações SST (sem fotos), na íntegra. */
+function buildActivityBlocks(item) {
+  const blocks = [];
+  if (item.description) {
+    blocks.push({ kind: 'heading', text: 'Descrição e observações' }, { kind: 'text', text: item.description });
+  }
+  const report = item.hasActionReport ? item.reportSummary : null;
+  if (!report) return blocks;
+
+  blocks.push({ kind: 'heading', text: `Relatório de Ações SST${report.reportNumber ? ` Nº ${report.reportNumber}` : ''}` });
+  if (report.reportTitle) blocks.push({ kind: 'item', text: report.reportTitle });
+  const meta = [
+    report.siteName ? `Local: ${report.siteName}` : '',
+    report.reportDate ? `Data: ${formatDateBR(report.reportDate)}` : '',
+  ].filter(Boolean).join('  •  ');
+  if (meta) blocks.push({ kind: 'meta', text: meta });
+
+  report.actions.forEach((action, idx) => {
+    // Só a primeira linha vira título; o restante do texto segue como parágrafo
+    const [headline = 'Sem título', ...rest] = action.actionText.split(/\r?\n/).filter((l) => l.trim());
+    blocks.push({ kind: 'item', text: `Ação ${idx + 1}: ${headline}` });
+    if (rest.length > 0) blocks.push({ kind: 'subtext', text: rest.join('\n') });
+    if (action.justificationText) {
+      blocks.push({ kind: 'label', text: 'Justificativa' }, { kind: 'subtext', text: action.justificationText });
+    }
+    if (action.irregularities.length > 0) {
+      blocks.push({ kind: 'label', text: 'Irregularidades' });
+      action.irregularities.forEach((text) => blocks.push({ kind: 'bullet', text }));
+    }
+    if (action.recommendations.length > 0) {
+      blocks.push({ kind: 'label', text: 'Ações recomendadas' });
+      action.recommendations.forEach((text) => blocks.push({ kind: 'bullet', text }));
+    }
+  });
+  if (report.observation) {
+    blocks.push({ kind: 'item', text: 'Observações' }, { kind: 'text', text: report.observation });
+  }
+  if (report.professionalDisplay) {
+    blocks.push({ kind: 'item', text: 'Profissional responsável' }, { kind: 'text', text: report.professionalDisplay });
+  }
+  return blocks;
+}
+
+function renderCalendar(ctx, data, options) {
+  const { calendarItems, countsByCategory, targetCompanies } = data;
+  const section = {
+    icon: 'calendar',
+    title: 'Atividades do Calendário',
+    count: plural(calendarItems.length, 'registro', 'registros'),
+  };
+  if (calendarItems.length === 0) {
+    drawSection(ctx, section);
+    drawEmptyNotice(ctx, 'Nenhuma atividade registrada no calendário para os filtros selecionados.');
+    endSection(ctx);
+    return;
+  }
+
+  const isMulti = targetCompanies.length > 1;
+  const columns = [
+    { title: 'Data', width: 27, kind: 'stack' },
+    { title: isMulti ? 'Atividade / Empresa' : 'Atividade', kind: 'stack' },
+    { title: 'Tipo', width: 34 },
+    { title: 'Responsável', width: 32 },
+    { title: 'Status', kind: 'badge' },
+  ];
+  const rows = calendarItems.flatMap((item) => [
+    {
+      cells: [
+        [formatDateBR(item.dateStr), item.time && item.time !== '-' ? item.time : ''].filter(Boolean).join('\n'),
+        isMulti ? `${cleanText(item.title)}\n${item.companyName}` : cleanText(item.title),
+        item.typeLabel,
+        item.responsible,
+        item.statusLabel,
+      ],
+    },
+    ...buildDetailRows(ctx, buildActivityBlocks(item), columns.length),
+  ]);
+  const stats = [
+    options.includeTrainings && { label: 'Treinamentos', value: countsByCategory.treinamento },
+    options.includePericia && { label: 'Perícia Judicial', value: countsByCategory.pericia_judicial },
+    options.includeMonitoramento && { label: 'Monitoramento', value: countsByCategory.monitoramento },
+    options.includeOtherCalendar && { label: 'Visita / DDS / Mês em Cores / In Loco', value: countsByCategory.outros },
+  ].filter(Boolean);
+
+  const table = prepareTable(ctx, { columns, rows });
+  drawSection(ctx, { ...section, need: measureStats(ctx, stats) + table.leadHeight });
+  drawStats(ctx, stats);
+  drawTable(ctx, table);
+  endSection(ctx);
+}
+
+function renderExams(ctx, data) {
+  const { sggExamsDailyRows, sggExamsByType, sggExamsSummary: summary, targetCompanies } = data;
+  const section = {
+    icon: 'exam',
+    title: 'Exames Ocupacionais',
+    count: summary.totalExams > 0
+      ? `${plural(summary.totalExams, 'exame', 'exames')} em ${plural(summary.daysCount, 'data', 'datas')}`
+      : '0 exames',
+  };
+  if (sggExamsDailyRows.length === 0) {
+    drawSection(ctx, section);
+    drawEmptyNotice(ctx, 'Nenhum exame realizado encontrado para o período selecionado.');
+    endSection(ctx);
+    return;
+  }
+
+  const isMulti = targetCompanies.length > 1;
+  const withCompany = (value) => (isMulti ? [value] : []);
+  const table = prepareTable(ctx, {
+    columns: [
+      { title: 'Data', width: 23, bold: true },
+      ...withCompany({ title: 'Empresa', width: 42 }),
+      { title: 'Total', width: 14, align: 'right', bold: true },
+      { title: 'Clínicos', width: 18, align: 'right' },
+      { title: 'Compl.', width: 16, align: 'right' },
+      { title: 'Colab.', width: 16, align: 'right' },
+      { title: 'Exames realizados' },
+    ],
+    rows: [
+      ...sggExamsDailyRows.map((r) => ({
+        cells: [
+          formatDateBR(r.dateStr),
+          ...withCompany(r.companyName),
+          String(r.totalExams),
+          String(r.clinicalCount),
+          String(r.complementaryCount),
+          String(r.employeesCount),
+          r.examBreakdown,
+        ],
+      })),
+      {
+        type: 'total',
+        cells: [
+          'Total',
+          ...withCompany(plural(summary.daysCount, 'data', 'datas')),
+          String(summary.totalExams),
+          String(summary.totalClinical),
+          String(summary.totalComplementary),
+          String(summary.totalEmployees),
+          plural(sggExamsByType.length, 'tipo de exame', 'tipos de exame'),
+        ],
+      },
+    ],
+  });
+  const stats = [
+    { label: 'Clínicos / ASO', value: summary.totalClinical },
+    { label: 'Complementares', value: summary.totalComplementary },
+    { label: 'Colaboradores atendidos', value: summary.totalEmployees },
+  ];
+  drawSection(ctx, { ...section, need: measureStats(ctx, stats) + table.leadHeight });
+  drawStats(ctx, stats);
+  drawTable(ctx, table);
+
+  if (sggExamsByType.length > 0) {
+    // Duas colunas lado a lado, com leitura de cima para baixo
+    const half = Math.ceil(sggExamsByType.length / 2);
+    const pair = (t) => (t ? [t.exame, String(t.count)] : ['', '']);
+    const byType = prepareTable(ctx, {
+      columns: [
+        { title: 'Tipo de exame', width: 70 },
+        { title: 'Qtd.', width: 16, align: 'right', bold: true },
+        { title: '', width: 8 },
+        { title: sggExamsByType.length > 1 ? 'Tipo de exame' : '', width: 70 },
+        { title: sggExamsByType.length > 1 ? 'Qtd.' : '', width: 16, align: 'right', bold: true },
+      ],
+      rows: sggExamsByType.slice(0, half).map((t, i) => ({ cells: [...pair(t), '', ...pair(sggExamsByType[half + i])] })),
+    });
+    ctx.y += 7;
+    drawSubheading(ctx, 'Exames por tipo no período', byType.leadHeight);
+    drawTable(ctx, byType);
+  }
+  endSection(ctx);
+}
+
+function renderEsocial(ctx, data) {
+  const isMulti = data.targetCompanies.length > 1;
+  const events = [...data.esocialS2240Rows, ...data.esocialS2210Rows].sort((a, b) =>
+    collator.compare(a.companyName, b.companyName) || collator.compare(a.eventType, b.eventType)
+  );
+  const table = prepareTable(ctx, {
+    columns: [
+      ...(isMulti ? [{ title: 'Empresa', width: 46 }] : []),
+      { title: 'Evento', width: isMulti ? 32 : 40, bold: true },
+      { title: 'Referência', width: isMulti ? 29 : 32 },
+      { title: 'Descrição' },
+      { title: 'Status', kind: 'badge' },
+    ],
+    rows: events.map((r) => ({
+      cells: [...(isMulti ? [r.companyName] : []), r.eventType, r.periodDisplay, r.description, r.statusLabel],
+    })),
+  });
+  drawSection(ctx, { icon: 'shield', title: 'Conformidade eSocial', count: plural(events.length, 'envio', 'envios'), need: table.leadHeight });
+  drawTable(ctx, table);
+  endSection(ctx);
+}
+
+function renderDeliverables(ctx, data) {
+  const isMulti = data.targetCompanies.length > 1;
+  const docs = [...data.deliverableRows].sort((a, b) =>
+    collator.compare(a.companyName, b.companyName) || collator.compare(String(a.companyId), String(b.companyId)) || (a.docOrder - b.docOrder) || collator.compare(a.title, b.title)
+  );
+  const detailedDocs = new Set(data.programRevisionsInPeriod.map((r) => `${r.companyId}|${r.docKey}`));
+  const rows = [];
+  docs.forEach((r, i) => {
+    if (isMulti && r.companyId !== docs[i - 1]?.companyId) rows.push({ type: 'group', text: r.companyName });
+    // As observações de PGR/PCMSO aparecem na íntegra na seção de revisões
+    const isDetailed = r.hasRevisionInPeriod && detailedDocs.has(`${r.companyId}|${r.docKey}`);
+    rows.push({
+      cells: [
+        r.title,
+        r.typeLabel,
+        formatDateBR(r.emissionDate),
+        formatDateBR(r.validity?.date),
+        isDetailed
+          ? `Revisão em ${formatDateBR(r.revisionsInPeriod[0].date)}`
+          : r.revisionDisplay.replace(/^-$/, '–'),
+        r.clientStatusLabel || 'Em Vigência',
+      ],
+    });
+  });
+  const table = prepareTable(ctx, {
+    columns: [
+      { title: 'Documento', bold: true },
+      { title: 'Tipo', width: 22, muted: true },
+      { title: 'Emissão', width: 22 },
+      { title: 'Validade', width: 22 },
+      { title: 'Revisão', width: 36 },
+      { title: 'Status', kind: 'badge' },
+    ],
+    rows,
+  });
+  drawSection(ctx, {
+    icon: 'document',
+    title: 'Programas e Laudos Técnicos',
+    count: plural(docs.length, 'documento', 'documentos'),
+    need: table.leadHeight,
+  });
+  drawTable(ctx, table);
+  endSection(ctx);
+}
+
+function renderRevisions(ctx, data) {
+  const isMulti = data.targetCompanies.length > 1;
+  const revisions = data.programRevisionsInPeriod;
+  const table = prepareTable(ctx, {
+    columns: [
+      ...(isMulti ? [{ title: 'Empresa', width: 46 }] : []),
+      { title: 'Documento', width: isMulti ? 34 : 44, bold: true },
+      { title: 'Revisado em', width: 25 },
+      { title: 'Nova validade', width: 27 },
+      { title: 'Observações' },
+    ],
+    rows: revisions.map((r) => ({
+      cells: [
+        ...(isMulti ? [r.companyName] : []),
+        r.programTitle,
+        r.revisionDateBR,
+        r.newValidityBR === '-' ? '–' : r.newValidityBR,
+        r.notes || '–',
+      ],
+    })),
+  });
+  drawSection(ctx, {
+    icon: 'revision',
+    title: 'Revisões realizadas no período',
+    count: plural(revisions.length, 'revisão', 'revisões'),
+    need: table.leadHeight,
+  });
+  drawTable(ctx, table);
+  endSection(ctx);
 }
 
 export async function generateClientMonthlyReportPdf(params) {
   const data = filterClientReportData(params);
-  const {
-    targetCompanies,
-    selectedGroup,
-    selectedGroupName,
-    scopeTitle,
-    fileSlug,
-    periodLabel,
-    calendarItems,
-    countsByCategory,
-    esocialS2240Rows,
-    esocialS2210Rows,
-    deliverableRows,
-    programRevisionsInPeriod = [],
-    sggExamsDailyRows = [],
-    sggExamsByType = [],
-    sggExamsSummary = { totalExams: 0, totalClinical: 0, totalComplementary: 0, totalEmployees: 0, daysCount: 0 },
-  } = data;
-
-  const {
-    includeCalendar = true,
-    includeTrainings = true,
-    includePericia = true,
-    includeMonitoramento = true,
-    includeOtherCalendar = true,
-    includeEsocial = true,
-    includeS2240 = true,
-    includeS2210 = true,
-    includeDeliverables = true,
-    includeSggExams = true,
-  } = params;
-
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const pageWidth = doc.internal.pageSize.getWidth();   // 210mm
-  const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
-  const contentWidth = pageWidth - (PAGE_MARGIN_X * 2); // 180mm
+  const { targetCompanies, scopeTitle, fileSlug, periodLabel } = data;
+  const isOn = (key) => params[key] ?? true;
+  const options = {
+    includeCalendar: isOn('includeCalendar'),
+    includeTrainings: isOn('includeTrainings'),
+    includePericia: isOn('includePericia'),
+    includeMonitoramento: isOn('includeMonitoramento'),
+    includeOtherCalendar: isOn('includeOtherCalendar'),
+    includeEsocial: isOn('includeEsocial'),
+    includeDeliverables: isOn('includeDeliverables'),
+    includeSggExams: isOn('includeSggExams'),
+    onlyCompletedCalendar: Boolean(params.onlyCompletedCalendar),
+  };
   const generatedAt = formatNow();
-  const isMultiCompany = targetCompanies.length > 1;
-  const tableMargin = { top: RUNNING_TOP_Y, bottom: BOTTOM_MARGIN, left: PAGE_MARGIN_X, right: PAGE_MARGIN_X };
 
-  // =========================================================================
-  // 1. CABEÇALHO EDITORIAL MINIMALISTA (PÁGINA 1)
-  // =========================================================================
-  // Filete superior sutil na cor da marca
-  doc.setFillColor(...COLORS.brand);
-  doc.rect(0, 0, pageWidth, 1.5, 'F');
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+  doc.setProperties({ title: `${REPORT_TITLE} - ${scopeTitle}`, subject: periodLabel, author: ISSUER, creator: ISSUER });
+  const ctx = createReportContext(doc);
 
-  let logoRightX = PAGE_MARGIN_X;
-  if (logoBase64) {
-    try {
-      const props = doc.getImageProperties(logoBase64);
-      const boxW = 28;
-      const boxH = 13;
-      const ratio = props.width / props.height;
-      let renderW = boxW;
-      let renderH = renderW / ratio;
-      if (renderH > boxH) {
-        renderH = boxH;
-        renderW = renderH * ratio;
-      }
-      const imgY = 9 + (boxH - renderH) / 2;
-      doc.addImage(logoBase64, 'PNG', PAGE_MARGIN_X, imgY, renderW, renderH, undefined, 'FAST');
-      logoRightX = PAGE_MARGIN_X + renderW + 5;
-    } catch {
-      // Ignora erro de imagem do logo
-    }
-  }
-
-  // Eyebrow + Título
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(...COLORS.brand);
-  doc.text('TOTALSAFETY & ECOCLINIC  |  GESTÃO INTEGRADA EM SST', logoRightX, 12.2);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.setTextColor(...COLORS.ink);
-  doc.text('Relatório de Atividades e Entregáveis', logoRightX, 18.8);
-
-  // Período e emissão discretos à direita
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.setTextColor(...COLORS.ink);
-  doc.text(safePdfText(periodLabel), pageWidth - PAGE_MARGIN_X, 13.5, { align: 'right' });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.1);
-  doc.setTextColor(...COLORS.inkMuted);
-  doc.text(safePdfText(`Emitido em ${generatedAt}`), pageWidth - PAGE_MARGIN_X, 18.2, { align: 'right' });
-
-  // Divisória fina abaixo do cabeçalho
-  doc.setDrawColor(...COLORS.line);
-  doc.setLineWidth(0.25);
-  doc.line(PAGE_MARGIN_X, 25.5, PAGE_MARGIN_X + contentWidth, 25.5);
-
-  let y = 30.5;
-
-  // =========================================================================
-  // 2. BLOCO DE IDENTIFICAÇÃO (CLEAN, SEM BORDAS PESADAS)
-  // =========================================================================
-  const cardHeight = 25;
-  doc.setFillColor(...COLORS.surface);
-  doc.setDrawColor(...COLORS.line);
-  doc.setLineWidth(0.2);
-  doc.roundedRect(PAGE_MARGIN_X, y, contentWidth, cardHeight, 1.8, 1.8, 'FD');
-
-  const metaItems = [];
-  let entityEyebrow = '';
-  let entityTitle = '';
-
-  if (!isMultiCompany && targetCompanies[0]) {
-    const comp = targetCompanies[0];
-    const tech = comp.tecnicoResponsavel || comp.responsible || selectedGroup?.tecnicoResponsavel || 'Não definido';
-    const sup = comp.supervisor || comp.supportResponsible || selectedGroup?.supervisor || 'Não definido';
-    const groupText = comp.groupName && comp.groupName !== 'Sem Grupo' ? comp.groupName : (selectedGroupName || 'Individual');
-
-    entityEyebrow = 'EMPRESA CLIENTE';
-    entityTitle = comp.name || 'Empresa';
-    metaItems.push(
-      { label: 'CNPJ', value: comp.cnpj || 'Não informado', width: 42 },
-      { label: 'GRUPO ECONÔMICO', value: groupText, width: 48 },
-      { label: 'TÉCNICO RESPONSÁVEL', value: tech, width: 44 },
-      { label: 'SUPERVISOR SST', value: sup, width: 38 }
-    );
-  } else {
-    const scopeLabel = selectedGroup?.name
-      ? selectedGroup.name
-      : (selectedGroupName || 'Todas as Empresas');
-    const tech = selectedGroup?.tecnicoResponsavel || 'Equipe Técnica TotalSafety';
-    const sup = selectedGroup?.supervisor || 'Coordenação SST';
-
-    entityEyebrow = selectedGroup?.name ? 'GRUPO ECONÔMICO' : 'ESCOPO CONSOLIDADO';
-    entityTitle = scopeLabel;
-    metaItems.push(
-      { label: 'UNIDADES ATIVAS', value: plural(targetCompanies.length, 'unidade', 'unidades'), width: 36 },
-      { label: 'PERÍODO', value: periodLabel, width: 40 },
-      { label: 'TÉCNICO RESPONSÁVEL', value: tech, width: 50 },
-      { label: 'SUPERVISOR SST', value: sup, width: 46 }
-    );
-  }
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.4);
-  doc.setTextColor(...COLORS.brand);
-  doc.text(entityEyebrow, PAGE_MARGIN_X + 4.5, y + 5.2);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(...COLORS.ink);
-  doc.text(safePdfText(entityTitle), PAGE_MARGIN_X + 4.5, y + 10.6, { maxWidth: contentWidth - 9 });
-
-  // Hairline sutil separando nome dos metadados
-  doc.setDrawColor(...COLORS.line);
-  doc.setLineWidth(0.15);
-  doc.line(PAGE_MARGIN_X + 4.5, y + 13.4, PAGE_MARGIN_X + contentWidth - 4.5, y + 13.4);
-
-  let metaX = PAGE_MARGIN_X + 4.5;
-  metaItems.forEach((m) => {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.0);
-    doc.setTextColor(...COLORS.inkLight);
-    doc.text(safePdfText(m.label), metaX, y + 17.5);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.6);
-    doc.setTextColor(...COLORS.inkSecondary);
-    doc.text(safePdfText(m.value), metaX, y + 21.8, { maxWidth: m.width - 3 });
-    metaX += m.width;
+  drawCoverHeader(ctx, {
+    logo: LOGO,
+    title: REPORT_TITLE,
+    tagline: 'TOTALSAFETY & ECOCLINIC  •  GESTÃO INTEGRADA EM SST',
+    facts: [
+      { label: 'Período', value: periodLabel },
+      { label: 'Emitido em', value: generatedAt },
+    ],
   });
+  drawIdentity(ctx, buildIdentity(data));
+  drawKpiCards(ctx, 'Resumo Executivo', buildKpis(data, options));
 
-  y += cardHeight + 6;
+  // Seções habilitadas, numeradas automaticamente. eSocial, programas e revisões só entram quando há registros.
+  if (targetCompanies.length > 1) renderCompanySummary(ctx, data, options);
+  if (options.includeCalendar) renderCalendar(ctx, data, options);
+  if (options.includeSggExams) renderExams(ctx, data);
+  if (options.includeEsocial && (data.esocialS2240Rows.length > 0 || data.esocialS2210Rows.length > 0)) renderEsocial(ctx, data);
+  if (options.includeDeliverables && data.deliverableRows.length > 0) renderDeliverables(ctx, data);
+  if (options.includeDeliverables && data.programRevisionsInPeriod.length > 0) renderRevisions(ctx, data);
 
-  // =========================================================================
-  // 3. INDICADORES EXECUTIVOS (CARDS LEVES E MINIMALISTAS)
-  // =========================================================================
-  const kpiCards = [];
-  if (includeCalendar) {
-    const doneCount = calendarItems.filter((i) => i.statusKey === 'concluido').length;
-    const schedCount = calendarItems.length - doneCount;
-    kpiCards.push({
-      label: 'ATIVIDADES NO PERÍODO',
-      value: String(calendarItems.length),
-      sub: `${doneCount} concl.  |  ${schedCount} agend.`,
-      highlight: calendarItems.length > 0,
-    });
-  }
-  if (includeSggExams) {
-    kpiCards.push({
-      label: 'EXAMES REALIZADOS',
-      value: String(sggExamsSummary.totalExams),
-      sub: sggExamsSummary.totalExams > 0
-        ? `${sggExamsSummary.totalClinical} ASO  |  ${sggExamsSummary.totalComplementary} compl.`
-        : 'Sem registros no período',
-      highlight: sggExamsSummary.totalExams > 0,
-    });
-  }
-  if (includeDeliverables && deliverableRows.length > 0) {
-    kpiCards.push({
-      label: 'PROGRAMAS E LAUDOS',
-      value: String(deliverableRows.length),
-      sub: programRevisionsInPeriod.length > 0
-        ? `Em vigência  |  ${plural(programRevisionsInPeriod.length, 'revisão', 'revisões')}`
-        : 'Em vigência',
-      highlight: true,
-    });
-  }
-  if (includeEsocial && includeS2240 && esocialS2240Rows.length > 0) {
-    const value2240 = esocialS2240Rows.length === 1
-      ? 'Enviado'
-      : String(esocialS2240Rows.length);
-    kpiCards.push({
-      label: 'ESOCIAL S-2240',
-      value: safePdfText(value2240),
-      sub: esocialS2240Rows.length === 1 ? esocialS2240Rows[0].periodDisplay : 'Competências enviadas',
-      highlight: true,
-    });
-  }
-  if (includeEsocial && includeS2210 && esocialS2210Rows.length > 0) {
-    kpiCards.push({
-      label: 'ESOCIAL S-2210 (CAT)',
-      value: String(esocialS2210Rows.length),
-      sub: plural(esocialS2210Rows.length, 'evento enviado', 'eventos enviados'),
-      highlight: true,
-    });
-  }
+  drawClosingNote(ctx, `Documento emitido eletronicamente por ${ISSUER} em ${generatedAt}. Referência: ${periodLabel}.`);
+  drawPageChrome(ctx, { title: REPORT_TITLE, scope: scopeTitle, period: periodLabel, issuer: ISSUER });
 
-  if (kpiCards.length > 0) {
-    const gap = 3.5;
-    const cardW = (contentWidth - gap * (kpiCards.length - 1)) / kpiCards.length;
-    const kpiH = 19.5;
-
-    kpiCards.forEach((card, idx) => {
-      const cardX = PAGE_MARGIN_X + idx * (cardW + gap);
-      doc.setFillColor(...COLORS.white);
-      doc.setDrawColor(...COLORS.line);
-      doc.setLineWidth(0.2);
-      doc.roundedRect(cardX, y, cardW, kpiH, 1.8, 1.8, 'FD');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.2);
-      doc.setTextColor(...COLORS.inkMuted);
-      doc.text(safePdfText(card.label), cardX + 3.5, y + 5.2, { maxWidth: cardW - 7 });
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(13.5);
-      doc.setTextColor(...(card.highlight ? COLORS.brand : COLORS.inkLight));
-      doc.text(safePdfText(card.value), cardX + 3.5, y + 12.2, { maxWidth: cardW - 7 });
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.7);
-      doc.setTextColor(...COLORS.inkMuted);
-      doc.text(safePdfText(card.sub), cardX + 3.5, y + 16.8, { maxWidth: cardW - 7 });
-    });
-
-    y += kpiH + 8.5;
-  }
-
-  // =========================================================================
-  // 4. SEÇÃO 1 — RESUMO CONSOLIDADO POR EMPRESA (QUANDO MÚLTIPLAS EMPRESAS)
-  // =========================================================================
-  if (isMultiCompany) {
-    y = drawSectionHeader(doc, y, 'Resumo por Empresa', plural(targetCompanies.length, 'empresa', 'empresas'));
-
-    const showGroupCol = !selectedGroup;
-    const showS2240Col = includeEsocial && includeS2240 && esocialS2240Rows.length > 0;
-    const showS2210Col = includeEsocial && includeS2210 && esocialS2210Rows.length > 0;
-
-    const summaryCols = [{ header: 'Empresa', dataKey: 'empresa' }];
-    if (showGroupCol) summaryCols.push({ header: 'Grupo', dataKey: 'grupo' });
-    if (includeDeliverables) summaryCols.push({ header: 'Vigentes', dataKey: 'prog' });
-    if (includeCalendar && includeTrainings) summaryCols.push({ header: 'Trein.', dataKey: 'trn' });
-    if (includeCalendar && includePericia) summaryCols.push({ header: 'Perícia', dataKey: 'per' });
-    if (includeCalendar && includeMonitoramento) summaryCols.push({ header: 'Monit.', dataKey: 'mon' });
-    if (includeCalendar && includeOtherCalendar) summaryCols.push({ header: 'Outros', dataKey: 'out' });
-    if (includeSggExams) summaryCols.push({ header: 'Exames', dataKey: 'exames' });
-    if (showS2240Col) summaryCols.push({ header: 'S-2240', dataKey: 's2240' });
-    if (showS2210Col) summaryCols.push({ header: 'S-2210', dataKey: 's2210' });
-
-    let totDelivAll = 0;
-    let totTrn = 0;
-    let totPer = 0;
-    let totMon = 0;
-    let totOut = 0;
-    let totExams = 0;
-    let tot2240Ok = 0;
-    let tot2210Ok = 0;
-
-    const summaryRows = targetCompanies.map((comp) => {
-      const compCal = calendarItems.filter((i) => i.companyId === comp.id);
-      const compTrn = compCal.filter((i) => i.category === 'treinamento').length;
-      const compPer = compCal.filter((i) => i.category === 'pericia_judicial').length;
-      const compMon = compCal.filter((i) => i.category === 'monitoramento').length;
-      const compOut = compCal.filter((i) => i.category === 'outros').length;
-      const compDeliv = deliverableRows.filter((r) => r.companyId === comp.id);
-      const compExams = sggExamsDailyRows
-        .filter((r) => r.companyId === comp.id)
-        .reduce((acc, r) => acc + r.totalExams, 0);
-      const comp2240 = esocialS2240Rows.filter((r) => r.companyId === comp.id);
-      const comp2210 = esocialS2210Rows.filter((r) => r.companyId === comp.id);
-
-      totDelivAll += compDeliv.length;
-      totTrn += compTrn;
-      totPer += compPer;
-      totMon += compMon;
-      totOut += compOut;
-      totExams += compExams;
-      tot2240Ok += comp2240.length;
-      tot2210Ok += comp2210.length;
-
-      return {
-        empresa: safePdfText(comp.name || 'N/A'),
-        grupo: safePdfText(comp.groupName || 'Sem Grupo'),
-        prog: String(compDeliv.length),
-        trn: String(compTrn),
-        per: String(compPer),
-        mon: String(compMon),
-        out: String(compOut),
-        exames: String(compExams),
-        s2240: comp2240.length > 0 ? (comp2240.length === 1 ? 'Enviado' : `${comp2240.length} env.`) : '-',
-        s2210: comp2210.length > 0 ? `${comp2210.length} env.` : '-',
-      };
-    });
-
-    summaryRows.push({
-      empresa: `Total (${plural(targetCompanies.length, 'empresa', 'empresas')})`,
-      grupo: '-',
-      prog: String(totDelivAll),
-      trn: String(totTrn),
-      per: String(totPer),
-      mon: String(totMon),
-      out: String(totOut),
-      exames: String(totExams),
-      s2240: `${tot2240Ok} env.`,
-      s2210: `${tot2210Ok} env.`,
-      __isTotal: true,
-    });
-
-    const fixedColWidths = {
-      prog: 17,
-      trn: 13,
-      per: 14,
-      mon: 14,
-      out: 14,
-      exames: 15,
-      s2240: 16,
-      s2210: 16,
-    };
-    const usedFixedW = summaryCols.reduce((acc, col) => acc + (fixedColWidths[col.dataKey] || 0), 0);
-    const flexW = contentWidth - usedFixedW;
-    const summaryColumnStyles = {};
-    summaryCols.forEach((col, index) => {
-      if (col.dataKey === 'empresa') {
-        summaryColumnStyles[index] = { cellWidth: showGroupCol ? Math.round(flexW * 0.62) : flexW, fontStyle: 'bold' };
-      } else if (col.dataKey === 'grupo') {
-        summaryColumnStyles[index] = { cellWidth: flexW - Math.round(flexW * 0.62), textColor: COLORS.inkMuted };
-      } else {
-        summaryColumnStyles[index] = { cellWidth: fixedColWidths[col.dataKey], halign: 'center' };
-      }
-    });
-
-    autoTable(doc, {
-      ...buildMinimalTableBase(y, tableMargin, contentWidth),
-      columns: summaryCols,
-      body: summaryRows,
-      columnStyles: summaryColumnStyles,
-      didParseCell: (hookData) => {
-        if (hookData.section === 'body' && hookData.row.raw?.__isTotal) {
-          hookData.cell.styles.fillColor = COLORS.surface;
-          hookData.cell.styles.fontStyle = 'bold';
-          hookData.cell.styles.textColor = COLORS.ink;
-        }
-      },
-      didDrawCell: (hookData) => drawMinimalRowRule(doc, hookData),
-    });
-
-    y = doc.lastAutoTable.finalY + 9;
-  }
-
-  // =========================================================================
-  // 5. SEÇÃO 2 — ATIVIDADES DO CALENDÁRIO (+ RELATÓRIO DE AÇÕES SST SEM FOTOS)
-  // =========================================================================
-  if (includeCalendar) {
-    y = drawSectionHeader(doc, y, 'Atividades do Calendário', plural(calendarItems.length, 'registro', 'registros'));
-
-    const activeCatChips = [];
-    if (includeTrainings) activeCatChips.push(`Treinamentos: ${countsByCategory.treinamento}`);
-    if (includePericia) activeCatChips.push(`Perícia Judicial: ${countsByCategory.pericia_judicial}`);
-    if (includeMonitoramento) activeCatChips.push(`Monitoramento: ${countsByCategory.monitoramento}`);
-    if (includeOtherCalendar) activeCatChips.push(`Visita / DDS / Mês em Cores / In Loco: ${countsByCategory.outros}`);
-
-    if (activeCatChips.length > 0 && calendarItems.length > 0) {
-      y = ensureSpace(doc, y, 7);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.2);
-      doc.setTextColor(...COLORS.inkMuted);
-      doc.text(safePdfText(activeCatChips.join('   |   ')), PAGE_MARGIN_X, y + 0.8, { maxWidth: contentWidth });
-      y += 4.5;
-    }
-
-    if (calendarItems.length > 0) {
-      const calHeaders = isMultiCompany
-        ? ['Data / Horário', 'Empresa', 'Tipo', 'Atividade / Observações', 'Responsável', 'Status']
-        : ['Data / Horário', 'Tipo', 'Atividade / Observações', 'Responsável', 'Status'];
-      const statusColIndex = calHeaders.length - 1;
-
-      const calBody = [];
-      calendarItems.forEach((item) => {
-        const obsSuffix = item.description ? `\n${safePdfText(item.description)}` : '';
-        const timeLine = item.time && item.time !== '-' ? `\n${safePdfText(item.time)}` : '';
-        const dataHora = `${formatDateBR(item.dateStr)}${timeLine}`;
-        const empresa = safePdfText(item.companyName);
-        const tipo = safePdfText(item.typeLabel);
-        const atividade = `${safePdfText(item.title)}${obsSuffix}`;
-        const responsavel = safePdfText(item.responsible);
-        const status = safePdfText(item.statusLabel);
-
-        if (isMultiCompany) {
-          calBody.push([dataHora, empresa, tipo, atividade, responsavel, status]);
-        } else {
-          calBody.push([dataHora, tipo, atividade, responsavel, status]);
-        }
-
-        if (item.hasActionReport && item.reportSummary) {
-          calBody.push([
-            {
-              content: formatPdfActionReportBlock(item.reportSummary),
-              colSpan: calHeaders.length,
-              __isReportDetail: true,
-              styles: {
-                fillColor: COLORS.surface,
-                textColor: COLORS.inkSecondary,
-                fontSize: 7.0,
-                cellPadding: { top: 2.8, right: 3.2, bottom: 2.8, left: 5.0 },
-                fontStyle: 'normal',
-                halign: 'left',
-              },
-            },
-          ]);
-        }
-      });
-
-      const calColStyles = isMultiCompany
-        ? {
-            0: { cellWidth: 24, halign: 'center' },
-            1: { cellWidth: 37 },
-            2: { cellWidth: 25 },
-            3: { cellWidth: 45 },
-            4: { cellWidth: 28 },
-            5: { cellWidth: 21, halign: 'center' },
-          }
-        : {
-            0: { cellWidth: 26, halign: 'center' },
-            1: { cellWidth: 30 },
-            2: { cellWidth: 68 },
-            3: { cellWidth: 34 },
-            4: { cellWidth: 22, halign: 'center' },
-          };
-
-      autoTable(doc, {
-        ...buildMinimalTableBase(y, tableMargin, contentWidth),
-        head: [calHeaders],
-        body: calBody,
-        columnStyles: calColStyles,
-        didParseCell: (hookData) => {
-          if (hookData.section === 'body' && !hookData.cell.raw?.__isReportDetail && hookData.column.index === statusColIndex) {
-            const stStyle = getStatusCellStyle(hookData.cell.raw);
-            Object.assign(hookData.cell.styles, stStyle);
-          }
-        },
-        didDrawCell: (hookData) => {
-          drawMinimalRowRule(doc, hookData);
-          if (hookData.section === 'body' && hookData.cell.raw?.__isReportDetail) {
-            doc.setFillColor(...COLORS.brand);
-            doc.rect(hookData.cell.x, hookData.cell.y, 1.2, hookData.cell.height, 'F');
-          }
-        },
-      });
-
-      y = doc.lastAutoTable.finalY + 9;
-    } else {
-      y = drawEmptyNotice(doc, y, 'Nenhuma atividade registrada no calendário para os filtros selecionados.');
-    }
-  }
-
-  // =========================================================================
-  // 5B. SEÇÃO EXAMES OCUPACIONAIS REALIZADOS POR DATA (API SGG)
-  // =========================================================================
-  if (includeSggExams) {
-    const exBadge = sggExamsSummary.totalExams > 0
-      ? `${plural(sggExamsSummary.totalExams, 'exame', 'exames')} em ${plural(sggExamsSummary.daysCount, 'data', 'datas')}`
-      : '0 exames';
-    y = drawSectionHeader(doc, y, 'Exames Ocupacionais Realizados (SGG)', exBadge);
-
-    if (sggExamsDailyRows.length > 0) {
-      y = ensureSpace(doc, y, 7);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.2);
-      doc.setTextColor(...COLORS.inkMuted);
-      doc.text(
-        safePdfText(
-          `Total: ${sggExamsSummary.totalExams}   |   Clínicos / ASO: ${sggExamsSummary.totalClinical}   |   Complementares: ${sggExamsSummary.totalComplementary}   |   Colaboradores atendidos: ${sggExamsSummary.totalEmployees}`
-        ),
-        PAGE_MARGIN_X,
-        y + 0.8,
-        { maxWidth: contentWidth }
-      );
-      y += 4.5;
-
-      const exColumns = isMultiCompany
-        ? [
-            { header: 'Data', dataKey: 'data' },
-            { header: 'Empresa', dataKey: 'empresa' },
-            { header: 'Total', dataKey: 'qtd' },
-            { header: 'Clínico', dataKey: 'clinico' },
-            { header: 'Compl.', dataKey: 'compl' },
-            { header: 'Colab.', dataKey: 'colab' },
-            { header: 'Detalhamento dos Exames', dataKey: 'detalhes' },
-          ]
-        : [
-            { header: 'Data', dataKey: 'data' },
-            { header: 'Total', dataKey: 'qtd' },
-            { header: 'Clínico', dataKey: 'clinico' },
-            { header: 'Compl.', dataKey: 'compl' },
-            { header: 'Colab.', dataKey: 'colab' },
-            { header: 'Detalhamento dos Exames', dataKey: 'detalhes' },
-          ];
-
-      const exBody = sggExamsDailyRows.map((r) => ({
-        data: formatDateBR(r.dateStr),
-        empresa: safePdfText(r.companyName),
-        qtd: String(r.totalExams),
-        clinico: String(r.clinicalCount),
-        compl: String(r.complementaryCount),
-        colab: String(r.employeesCount),
-        detalhes: safePdfText(r.examBreakdown || '-'),
-      }));
-
-      exBody.push({
-        data: 'Total',
-        empresa: plural(sggExamsSummary.daysCount, 'data', 'datas'),
-        qtd: String(sggExamsSummary.totalExams),
-        clinico: String(sggExamsSummary.totalClinical),
-        compl: String(sggExamsSummary.totalComplementary),
-        colab: String(sggExamsSummary.totalEmployees),
-        detalhes: safePdfText(`${plural(sggExamsByType.length, 'tipo distinto', 'tipos distintos')} no período`),
-        __isTotal: true,
-      });
-
-      const exColStyles = isMultiCompany
-        ? {
-            0: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
-            1: { cellWidth: 38 },
-            2: { cellWidth: 15, halign: 'center', fontStyle: 'bold' },
-            3: { cellWidth: 16, halign: 'center' },
-            4: { cellWidth: 15, halign: 'center' },
-            5: { cellWidth: 14, halign: 'center' },
-            6: { cellWidth: 62 },
-          }
-        : {
-            0: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
-            1: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
-            2: { cellWidth: 19, halign: 'center' },
-            3: { cellWidth: 17, halign: 'center' },
-            4: { cellWidth: 16, halign: 'center' },
-            5: { cellWidth: 88 },
-          };
-
-      autoTable(doc, {
-        ...buildMinimalTableBase(y, tableMargin, contentWidth),
-        columns: exColumns,
-        body: exBody,
-        columnStyles: exColStyles,
-        didParseCell: (hookData) => {
-          if (hookData.section === 'body' && hookData.row.raw?.__isTotal) {
-            hookData.cell.styles.fillColor = COLORS.surface;
-            hookData.cell.styles.fontStyle = 'bold';
-            hookData.cell.styles.textColor = COLORS.ink;
-          } else if (hookData.section === 'body' && hookData.column.dataKey === 'qtd') {
-            hookData.cell.styles.textColor = COLORS.brand;
-            hookData.cell.styles.fontStyle = 'bold';
-          }
-        },
-        didDrawCell: (hookData) => drawMinimalRowRule(doc, hookData),
-      });
-
-      y = doc.lastAutoTable.finalY + 5;
-
-      if (sggExamsByType.length > 0) {
-        const typeSummaryLine = sggExamsByType
-          .slice(0, 14)
-          .map((t) => `${t.exame} (${t.count})`)
-          .join('  |  ') + (sggExamsByType.length > 14 ? `  |  +${sggExamsByType.length - 14} outro(s)` : '');
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.3);
-        const wrapped = doc.splitTextToSize(safePdfText(typeSummaryLine), contentWidth - 8);
-        y = drawSoftCallout(doc, y, 'Resumo por tipo de exame realizado no período', wrapped) + 3;
-      } else {
-        y += 4;
-      }
-    } else {
-      y = drawEmptyNotice(doc, y, 'Nenhum exame realizado encontrado no SGG para o período selecionado.');
-    }
-  }
-
-  // =========================================================================
-  // 6. SEÇÃO 3 — EVENTOS ESOCIAL (SOMENTE S-2240 E S-2210 EFETIVAMENTE FEITOS)
-  // =========================================================================
-  if (includeEsocial && (esocialS2240Rows.length > 0 || esocialS2210Rows.length > 0)) {
-    const combinedEsocial = [...esocialS2240Rows, ...esocialS2210Rows].sort((a, b) =>
-      collator.compare(a.companyName, b.companyName) || collator.compare(a.eventType, b.eventType)
-    );
-
-    y = drawSectionHeader(doc, y, 'Conformidade eSocial', plural(combinedEsocial.length, 'envio', 'envios'));
-
-    const esoColumns = isMultiCompany
-      ? [
-          { header: 'Empresa', dataKey: 'empresa' },
-          { header: 'Evento', dataKey: 'evento' },
-          { header: 'Referência', dataKey: 'periodo' },
-          { header: 'Descrição', dataKey: 'descricao' },
-          { header: 'Status', dataKey: 'status' },
-        ]
-      : [
-          { header: 'Evento', dataKey: 'evento' },
-          { header: 'Referência', dataKey: 'periodo' },
-          { header: 'Descrição', dataKey: 'descricao' },
-          { header: 'Status', dataKey: 'status' },
-        ];
-
-    const esoBody = combinedEsocial.map((r) => ({
-      empresa: safePdfText(r.companyName),
-      evento: safePdfText(r.eventType),
-      periodo: safePdfText(r.periodDisplay),
-      descricao: safePdfText(r.description),
-      status: safePdfText(r.statusLabel),
-    }));
-
-    const esoColStyles = isMultiCompany
-      ? {
-          0: { cellWidth: 44 },
-          1: { cellWidth: 31, fontStyle: 'bold' },
-          2: { cellWidth: 27, halign: 'center' },
-          3: { cellWidth: 54 },
-          4: { cellWidth: 24, halign: 'center' },
-        }
-      : {
-          0: { cellWidth: 36, fontStyle: 'bold' },
-          1: { cellWidth: 32, halign: 'center' },
-          2: { cellWidth: 86 },
-          3: { cellWidth: 26, halign: 'center' },
-        };
-
-    autoTable(doc, {
-      ...buildMinimalTableBase(y, tableMargin, contentWidth),
-      columns: esoColumns,
-      body: esoBody,
-      columnStyles: esoColStyles,
-      didParseCell: (hookData) => {
-        if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
-          const stStyle = getStatusCellStyle(hookData.cell.raw);
-          Object.assign(hookData.cell.styles, stStyle);
-        }
-      },
-      didDrawCell: (hookData) => drawMinimalRowRule(doc, hookData),
-    });
-
-    y = doc.lastAutoTable.finalY + 9;
-  }
-
-  // =========================================================================
-  // 7. SEÇÃO 4 — PROGRAMAS E LAUDOS (EM VIGÊNCIA E REVISÕES)
-  // =========================================================================
-  if (includeDeliverables && deliverableRows.length > 0) {
-    y = drawSectionHeader(
-      doc,
-      y,
-      'Programas e Laudos Técnicos',
-      plural(deliverableRows.length, 'documento', 'documentos')
-    );
-
-    if (programRevisionsInPeriod.length > 0) {
-      const revLines = programRevisionsInPeriod.map((rev) => {
-        const compSuffix = isMultiCompany ? ` (${rev.companyName})` : '';
-        const valSuffix = rev.newValidityBR && rev.newValidityBR !== '-' ? ` - Nova validade: ${rev.newValidityBR}` : '';
-        const noteSuffix = rev.notes ? ` | ${rev.notes}` : '';
-        return safePdfText(`${rev.programTitle}${compSuffix}: revisado em ${rev.revisionDateBR}${valSuffix}${noteSuffix}`);
-      });
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.3);
-      const wrappedLines = [];
-      revLines.forEach((line) => {
-        wrappedLines.push(...doc.splitTextToSize(`- ${line}`, contentWidth - 10));
-      });
-      y = drawSoftCallout(doc, y, 'Revisões registradas no período', wrappedLines);
-    }
-
-    const delivColumns = isMultiCompany
-      ? [
-          { header: 'Empresa', dataKey: 'empresa' },
-          { header: 'Tipo', dataKey: 'tipo' },
-          { header: 'Documento', dataKey: 'documento' },
-          { header: 'Emissão', dataKey: 'emissao' },
-          { header: 'Validade', dataKey: 'validade' },
-          { header: 'Revisão', dataKey: 'revisao' },
-          { header: 'Status', dataKey: 'status' },
-        ]
-      : [
-          { header: 'Tipo', dataKey: 'tipo' },
-          { header: 'Documento', dataKey: 'documento' },
-          { header: 'Emissão', dataKey: 'emissao' },
-          { header: 'Validade', dataKey: 'validade' },
-          { header: 'Revisão', dataKey: 'revisao' },
-          { header: 'Status', dataKey: 'status' },
-        ];
-
-    const delivBody = deliverableRows.map((r) => ({
-      empresa: safePdfText(r.companyName),
-      tipo: safePdfText(r.typeLabel),
-      documento: safePdfText(r.title),
-      emissao: formatDateBR(r.emissionDate),
-      validade: formatDateBR(r.validity?.date),
-      revisao: safePdfText(r.revisionDisplay || '-'),
-      status: safePdfText(r.clientStatusLabel || 'Em Vigência'),
-      __hasRevInPeriod: Boolean(r.hasRevisionInPeriod),
-    }));
-
-    const delivColStyles = isMultiCompany
-      ? {
-          0: { cellWidth: 39 },
-          1: { cellWidth: 20, halign: 'center', textColor: COLORS.inkMuted },
-          2: { cellWidth: 32, fontStyle: 'bold' },
-          3: { cellWidth: 18, halign: 'center' },
-          4: { cellWidth: 18, halign: 'center' },
-          5: { cellWidth: 32, textColor: COLORS.inkSecondary },
-          6: { cellWidth: 21, halign: 'center' },
-        }
-      : {
-          0: { cellWidth: 21, halign: 'center', textColor: COLORS.inkMuted },
-          1: { cellWidth: 48, fontStyle: 'bold' },
-          2: { cellWidth: 20, halign: 'center' },
-          3: { cellWidth: 20, halign: 'center' },
-          4: { cellWidth: 49, textColor: COLORS.inkSecondary },
-          5: { cellWidth: 22, halign: 'center' },
-        };
-
-    autoTable(doc, {
-      ...buildMinimalTableBase(y, tableMargin, contentWidth),
-      columns: delivColumns,
-      body: delivBody,
-      columnStyles: delivColStyles,
-      didParseCell: (hookData) => {
-        if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
-          const stStyle = getStatusCellStyle(hookData.cell.raw);
-          Object.assign(hookData.cell.styles, stStyle);
-        } else if (hookData.section === 'body' && hookData.column.dataKey === 'revisao' && hookData.row.raw?.__hasRevInPeriod) {
-          hookData.cell.styles.textColor = COLORS.brand;
-          hookData.cell.styles.fontStyle = 'bold';
-        }
-      },
-      didDrawCell: (hookData) => drawMinimalRowRule(doc, hookData),
-    });
-
-    y = doc.lastAutoTable.finalY + 8;
-  }
-
-  // =========================================================================
-  // 8. NOTA DISCRETA DE ENCERRAMENTO
-  // =========================================================================
-  y = ensureSpace(doc, y, 12);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.2);
-  doc.setTextColor(...COLORS.inkMuted);
-  doc.text(
-    safePdfText(`Documento emitido eletronicamente por TotalSafety & EcoClinic em ${generatedAt}  |  Referência: ${periodLabel}.`),
-    PAGE_MARGIN_X,
-    y + 3,
-    { maxWidth: contentWidth }
-  );
-
-  // =========================================================================
-  // 9. CABEÇALHO CORRIDO (PÁGINAS 2+) E RODAPÉ MINIMALISTA EM TODAS AS PÁGINAS
-  // =========================================================================
-  const totalPages = doc.internal.getNumberOfPages();
-  for (let page = 1; page <= totalPages; page++) {
-    doc.setPage(page);
-
-    if (page >= 2) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.8);
-      doc.setTextColor(...COLORS.inkSecondary);
-      doc.text(safePdfText(`Relatório de Atividades  |  ${scopeTitle}`), PAGE_MARGIN_X, 11.5, { maxWidth: 125 });
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.4);
-      doc.setTextColor(...COLORS.inkMuted);
-      doc.text(safePdfText(periodLabel), pageWidth - PAGE_MARGIN_X, 11.5, { align: 'right' });
-
-      doc.setDrawColor(...COLORS.line);
-      doc.setLineWidth(0.2);
-      doc.line(PAGE_MARGIN_X, 14.8, pageWidth - PAGE_MARGIN_X, 14.8);
-    }
-
-    doc.setDrawColor(...COLORS.line);
-    doc.setLineWidth(0.2);
-    doc.line(PAGE_MARGIN_X, pageHeight - 12.5, pageWidth - PAGE_MARGIN_X, pageHeight - 12.5);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.1);
-    doc.setTextColor(...COLORS.inkMuted);
-    doc.text(
-      safePdfText(`TotalSafety & EcoClinic  |  ${scopeTitle}`),
-      PAGE_MARGIN_X,
-      pageHeight - 8,
-      { maxWidth: 138 }
-    );
-    doc.text(`Página ${page} / ${totalPages}`, pageWidth - PAGE_MARGIN_X, pageHeight - 8, { align: 'right' });
-  }
-
-  const periodSlug = slugify(periodLabel);
-  doc.save(`relatorio-empresa-${fileSlug || 'empresas'}-${periodSlug}.pdf`);
+  doc.save(`relatorio-empresa-${fileSlug || 'empresas'}-${slugify(periodLabel)}.pdf`);
 }
