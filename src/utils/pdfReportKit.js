@@ -603,6 +603,10 @@ function tableOptions(ctx, table, rows, startY) {
           doc.setFillColor(...C.detail);
           doc.rect(cell.x, cell.y - 0.2, cell.width, 0.4, 'F');
         }
+        if (meta.lead) {
+          cell.leadLines = cell.text;
+          cell.text = [];
+        }
         return;
       }
       const kind = meta.type ? null : table.columns[column.index].kind;
@@ -618,6 +622,7 @@ function tableOptions(ctx, table, rows, startY) {
         doc.setFillColor(...C.petrol);
         doc.circle(cell.x + meta.bullet.x, cell.y + meta.bullet.y, 0.6, 'F');
       }
+      if (meta.lead) drawLeadLines(doc, cell, meta);
       if (cell.customLines?.length) {
         const x = cell.x + CELL_PAD.left;
         if (table.columns[column.index].kind === 'badge') {
@@ -655,7 +660,7 @@ function chainFrom(table, start) {
   return { end: end + 1, height };
 }
 
-const CONTINUATION_PAD = 2.6;
+const CONTINUATION_PAD = 1.8;
 
 /** Abertura de um trecho em nova página: repete o grupo atual ou dá respiro ao texto que continua. */
 function continueRows(ctx, table, start, rows) {
@@ -712,31 +717,40 @@ export function drawTable(ctx, table) {
 // ---------------------------------------------------------------------------
 // Blocos de leitura (descrições e relatórios de ações) dentro das tabelas
 // ---------------------------------------------------------------------------
+// `lead` é o estilo do rótulo que abre a linha ("Justificativa: texto…"), para economizar altura
 const DETAIL_STYLES = {
-  heading: { type: 'subheading', color: C.petrol, top: 2.6, bottom: 0.6, indent: 0, keep: true },
-  meta: { type: 'small', color: C.muted, top: 0, bottom: 0.8, indent: 0 },
-  item: { type: 'bodyBold', color: C.navy, top: 2, bottom: 0.4, indent: 0, keep: true },
-  label: { type: 'smallBold', color: C.muted, top: 1.4, bottom: 0.2, indent: 4, keep: true },
-  text: { type: 'body', color: C.ink, top: 0.3, bottom: 0.8, indent: 0 },
-  subtext: { type: 'body', color: C.ink, top: 0.3, bottom: 0.8, indent: 4 },
-  bullet: { type: 'body', color: C.ink, top: 0.3, bottom: 0.5, indent: 7.5 },
+  report: { type: 'small', color: C.muted, lead: { type: 'bodyBold', color: C.petrol }, before: 1.2, indent: 0, keep: true },
+  item: { type: 'bodyBold', color: C.navy, before: 1, indent: 0, keep: true },
+  text: { type: 'body', color: C.ink, lead: { type: 'bodyBold', color: C.petrol }, indent: 0 },
+  field: { type: 'body', color: C.ink, lead: { type: 'bodyBold', color: C.muted }, indent: 4 },
+  bullet: { type: 'body', color: C.ink, indent: 7.5 },
 };
 const DETAIL_PAD_X = 7;
+const DETAIL_GAP = 0.35;
+const DETAIL_EDGE = 1.6;
 const DETAIL_CHUNK = 3;
 
 /**
- * Converte blocos { kind, text } em linhas de tabela. Parágrafos longos são divididos em trechos,
+ * Converte blocos { kind, label?, text } em linhas de tabela. Parágrafos longos são divididos em trechos,
  * para que possam continuar na página seguinte sem cortar uma linha de texto.
  */
 export function buildDetailRows(ctx, blocks, colSpan) {
   const { doc, contentWidth } = ctx;
   const out = [];
-  blocks.forEach(({ kind, text }) => {
+  blocks.forEach(({ kind, label, text }) => {
     const st = DETAIL_STYLES[kind];
     const [fontSize, fontStyle] = TYPE[st.type];
     const left = DETAIL_PAD_X + st.indent;
-    toParagraphs(text).forEach((paragraph) => {
-      const lines = wrap(doc, paragraph, st.type, contentWidth - left - DETAIL_PAD_X - 1);
+    const paragraphs = toParagraphs(text);
+    if (paragraphs.length === 0) paragraphs.push('');
+    paragraphs.forEach((paragraph, p) => {
+      let lead = null;
+      if (label && p === 0) {
+        setType(doc, st.lead.type);
+        lead = { ...st.lead, text: cleanText(label), width: doc.getTextWidth(cleanText(label)) + 1.4 };
+      }
+      setType(doc, st.type);
+      const lines = doc.splitTextToSize(paragraph, contentWidth - left - DETAIL_PAD_X - 1, { textIndent: lead?.width || 0 });
       let from = 0;
       while (from < lines.length) {
         // Evita que uma única linha sobre no último trecho
@@ -746,8 +760,11 @@ export function buildDetailRows(ctx, blocks, colSpan) {
         const isLast = from + size >= lines.length;
         out.push({
           type: 'detail',
-          keepWithNext: Boolean(st.keep),
-          bullet: kind === 'bullet' && isFirst ? { x: left - 2.6, y: st.top + fontSize * PT * 0.62 } : null,
+          // Rótulo sem texto abre uma lista e acompanha o primeiro item
+          keepWithNext: Boolean(st.keep) || !paragraph,
+          bullet: kind === 'bullet' && isFirst ? { x: left - 2.6, y: DETAIL_GAP + fontSize * PT * 0.62 } : null,
+          lead: isFirst ? lead : null,
+          textStyle: st,
           tableCells: [{
             content: lines.slice(from, from + size).join('\n'),
             colSpan,
@@ -757,7 +774,7 @@ export function buildDetailRows(ctx, blocks, colSpan) {
               fontSize,
               fontStyle,
               halign: 'left',
-              cellPadding: { top: isFirst ? st.top : 0, bottom: isLast ? st.bottom : 0, left, right: DETAIL_PAD_X },
+              cellPadding: { top: isFirst ? DETAIL_GAP + (out.length > 0 ? st.before || 0 : 0) : 0, bottom: isLast ? DETAIL_GAP : 0, left, right: DETAIL_PAD_X },
             },
           }],
         });
@@ -766,13 +783,26 @@ export function buildDetailRows(ctx, blocks, colSpan) {
     });
   });
   if (out.length > 0) {
+    const [first] = out;
     const last = out[out.length - 1];
+    first.tableCells[0].styles.cellPadding.top += DETAIL_EDGE;
+    if (first.bullet) first.bullet.y += DETAIL_EDGE;
     last.keepWithNext = false;
-    last.tableCells[0].styles.cellPadding.bottom += 2.8;
+    last.tableCells[0].styles.cellPadding.bottom += DETAIL_EDGE;
   }
   return out;
 }
 
+/** Primeira linha com o rótulo em destaque; as demais seguem alinhadas à margem do bloco. */
+function drawLeadLines(doc, cell, { lead, textStyle }) {
+  const x = cell.x + cell.padding('left');
+  const baseline = cell.y + cell.padding('top') + TYPE.body[0] * PT * 0.85;
+  const step = lineHeightOf(textStyle.type);
+  setType(doc, lead.type, lead.color);
+  doc.text(lead.text, x, baseline);
+  setType(doc, textStyle.type, textStyle.color);
+  cell.leadLines.forEach((text, i) => doc.text(text, i === 0 ? x + lead.width : x, baseline + i * step));
+}
 // ---------------------------------------------------------------------------
 // Encerramento, cabeçalho corrido e rodapé
 // ---------------------------------------------------------------------------

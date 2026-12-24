@@ -28,6 +28,7 @@ const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base'
 const REPORT_TITLE = 'Relatório de Atividades e Entregáveis';
 const ISSUER = 'TotalSafety & EcoClinic';
 const UNDEFINED_PERSON = 'Não definido';
+const INLINE_LIST_MAX = 180; // caracteres, cerca de duas linhas
 
 // Área útil do logotipo dentro do PNG (o restante é margem transparente)
 const LOGO = { data: logoBase64, visible: { x: 0.14, y: 0.172, w: 0.737, h: 0.572 } };
@@ -55,6 +56,8 @@ function formatNow() {
   const now = new Date();
   return `${now.toLocaleDateString('pt-BR')} às ${now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 }
+
+const normalizeText = (text) => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 const isDefined = (name) => Boolean(name && name.trim() && name !== UNDEFINED_PERSON);
 
@@ -215,46 +218,46 @@ function renderCompanySummary(ctx, data, options) {
 /** Descrição da atividade e relatório de ações SST (sem fotos), na íntegra. */
 function buildActivityBlocks(item) {
   const blocks = [];
-  if (item.description) {
-    blocks.push({ kind: 'heading', text: 'Descrição e observações' }, { kind: 'text', text: item.description });
-  }
+  if (item.description) blocks.push({ kind: 'text', label: 'Descrição:', text: item.description });
   const report = item.hasActionReport ? item.reportSummary : null;
   if (!report) return blocks;
 
-  blocks.push({ kind: 'heading', text: `Relatório de Ações SST${report.reportNumber ? ` Nº ${report.reportNumber}` : ''}` });
-  if (report.reportTitle) blocks.push({ kind: 'item', text: report.reportTitle });
-  const meta = [
-    report.siteName ? `Local: ${report.siteName}` : '',
-    report.reportDate ? `Data: ${formatDateBR(report.reportDate)}` : '',
-  ].filter(Boolean).join('  •  ');
-  if (meta) blocks.push({ kind: 'meta', text: meta });
+  // Título padrão e local igual à empresa já estão visíveis na linha da atividade
+  const hasCustomTitle = report.reportTitle && !/^relatorio de acoes (de )?sst$/.test(normalizeText(report.reportTitle));
+  const hasOtherSite = report.siteName && normalizeText(report.siteName) !== normalizeText(item.companyName);
+  blocks.push({
+    kind: 'report',
+    label: `Relatório de Ações SST${report.reportNumber ? ` Nº ${report.reportNumber}` : ''}`,
+    text: [
+      hasCustomTitle ? report.reportTitle : '',
+      hasOtherSite ? `Local: ${report.siteName}` : '',
+      report.reportDate ? `Data: ${formatDateBR(report.reportDate)}` : '',
+      report.professionalDisplay ? `Profissional: ${report.professionalDisplay}` : '',
+    ].filter(Boolean).join(' • '),
+  });
 
+  // Listas curtas ficam em uma linha corrida; as longas viram tópicos
+  const pushList = (label, items) => {
+    if (items.length === 0) return;
+    const inline = items.join(' • ');
+    if (inline.length <= INLINE_LIST_MAX) {
+      blocks.push({ kind: 'field', label, text: inline });
+    } else {
+      blocks.push({ kind: 'field', label, text: '' }, ...items.map((text) => ({ kind: 'bullet', text })));
+    }
+  };
   report.actions.forEach((action, idx) => {
     // Só a primeira linha vira título; o restante do texto segue como parágrafo
     const [headline = 'Sem título', ...rest] = action.actionText.split(/\r?\n/).filter((l) => l.trim());
     blocks.push({ kind: 'item', text: `Ação ${idx + 1}: ${headline}` });
-    if (rest.length > 0) blocks.push({ kind: 'subtext', text: rest.join('\n') });
-    if (action.justificationText) {
-      blocks.push({ kind: 'label', text: 'Justificativa' }, { kind: 'subtext', text: action.justificationText });
-    }
-    if (action.irregularities.length > 0) {
-      blocks.push({ kind: 'label', text: 'Irregularidades' });
-      action.irregularities.forEach((text) => blocks.push({ kind: 'bullet', text }));
-    }
-    if (action.recommendations.length > 0) {
-      blocks.push({ kind: 'label', text: 'Ações recomendadas' });
-      action.recommendations.forEach((text) => blocks.push({ kind: 'bullet', text }));
-    }
+    if (rest.length > 0) blocks.push({ kind: 'field', text: rest.join('\n') });
+    if (action.justificationText) blocks.push({ kind: 'field', label: 'Justificativa:', text: action.justificationText });
+    pushList('Irregularidades:', action.irregularities);
+    pushList('Ações recomendadas:', action.recommendations);
   });
-  if (report.observation) {
-    blocks.push({ kind: 'item', text: 'Observações' }, { kind: 'text', text: report.observation });
-  }
-  if (report.professionalDisplay) {
-    blocks.push({ kind: 'item', text: 'Profissional responsável' }, { kind: 'text', text: report.professionalDisplay });
-  }
+  if (report.observation) blocks.push({ kind: 'text', label: 'Observações:', text: report.observation });
   return blocks;
 }
-
 function renderCalendar(ctx, data, options) {
   const { calendarItems, countsByCategory, targetCompanies } = data;
   const section = {
