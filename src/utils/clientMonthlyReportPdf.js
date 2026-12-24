@@ -1,6 +1,6 @@
-// Gerador Executivo em PDF do Relatório Mensal / Por Período para Empresa Cliente
-// Integra Entregáveis (PGR, PCMSO, LTCAT, LI, LP), Calendário (Treinamentos, Perícia Judicial,
-// Monitoramento, Visita, DDS, Mês em Cores, In Loco) e eSocial (S-2240 e S-2210).
+// Gerador Executivo Minimalista em PDF do Relatório Mensal / Por Período para Empresa Cliente
+// Integra Entregáveis (PGR, PCMSO, LTCAT, LI, LP), Calendário (com Relatório de Ações SST sem fotos),
+// Exames Realizados (SGG) e eSocial (S-2240 e S-2210).
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { logoBase64 } from '../assets/logoBase64.js';
@@ -8,31 +8,31 @@ import { filterClientReportData } from './clientMonthlyReport';
 
 const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
 
-const PAGE_MARGIN_X = 14;
-const RUNNING_TOP_Y = 20;
-const BOTTOM_MARGIN = 16;
+const PAGE_MARGIN_X = 15;
+const RUNNING_TOP_Y = 21;
+const BOTTOM_MARGIN = 17;
 
+// Paleta minimalista e coesa: grafite, cinzas suaves e um único acento institucional (verde-petróleo)
 const COLORS = {
-  petrol: [15, 76, 92],        // #0f4c5c Cabeçalho principal
-  teal: [13, 148, 136],        // #0d9488 Destaque / eSocial
-  blue: [2, 132, 199],         // #0284c7 Calendário / acento primário
-  purple: [124, 58, 237],      // #7c3aed Exames Realizados (SGG)
-  purpleSoft: [245, 243, 255], // #f5f3ff Fundo suave exames SGG
-  green: [21, 128, 61],        // #15803d Conformidade / Entregue
-  amber: [180, 83, 9],         // #b45309 Pendente / Agendado
-  red: [185, 28, 28],          // #b91c1c Vencido / Não feito
-  slate900: [15, 23, 42],      // #0f172a Texto principal
-  slate700: [51, 65, 85],      // #334155 Texto secundário escuro
-  slate500: [100, 116, 139],   // #64748b Rótulos e rodapé
-  slate200: [226, 232, 240],   // #e2e8f0 Bordas e divisores
-  slate50: [248, 250, 252],    // #f8fafc Fundos suaves
-  skyLight: [186, 230, 253],   // #bae6fd Subtítulo no hero
-  greenSoft: [240, 253, 244],  // #f0fdf4 Fundo sucesso
-  greenBorder: [187, 247, 208],
-  greenBgBadge: [220, 252, 231],
-  amberBgBadge: [254, 243, 199],
-  redBgBadge: [254, 226, 226],
-  blueBgBadge: [224, 242, 254],
+  brand: [15, 118, 110],       // #0f766e Acento institucional principal
+  brandDark: [17, 94, 89],     // #115e59 Acento escuro
+  brandSoft: [240, 253, 250],  // #f0fdfa Fundo suave institucional
+  ink: [15, 23, 42],           // #0f172a Texto principal
+  inkSecondary: [51, 65, 85],  // #334155 Texto secundário
+  inkMuted: [100, 116, 139],   // #64748b Legendas, rótulos e rodapé
+  inkLight: [148, 163, 184],   // #94a3b8 Detalhes sutis
+  line: [226, 232, 240],       // #e2e8f0 Linhas divisórias finas
+  lineStrong: [203, 213, 225], // #cbd5e1 Divisória de cabeçalho de tabela
+  surface: [248, 250, 252],    // #f8fafc Superfície neutra clara
+  headFill: [241, 245, 249],   // #f1f5f9 Cabeçalho minimalista das tabelas
+  white: [255, 255, 255],
+  // Semânticos discretos (status)
+  green: [21, 128, 61],
+  greenSoft: [240, 253, 244],
+  amber: [180, 83, 9],
+  amberSoft: [255, 251, 235],
+  red: [185, 28, 28],
+  redSoft: [254, 242, 242],
 };
 
 function safePdfText(value) {
@@ -48,6 +48,10 @@ function safePdfText(value) {
     .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function plural(count, singular, pluralWord) {
+  return `${count} ${count === 1 ? singular : pluralWord}`;
 }
 
 function formatDateBR(val) {
@@ -86,64 +90,76 @@ function ensureSpace(doc, currentY, neededHeight) {
   return currentY;
 }
 
-function drawSectionHeader(doc, y, title, badgeText = '', accentRgb = COLORS.blue) {
+function drawSectionHeader(doc, y, title, metaText = '') {
   const pageWidth = doc.internal.pageSize.getWidth();
   const contentWidth = pageWidth - (PAGE_MARGIN_X * 2);
-  let cursorY = ensureSpace(doc, y, 22);
+  const cursorY = ensureSpace(doc, y, 20);
 
-  doc.setFillColor(...accentRgb);
-  doc.roundedRect(PAGE_MARGIN_X, cursorY, 2.5, 6, 0.8, 0.8, 'F');
+  // Pequeno marcador vertical minimalista na cor da marca
+  doc.setFillColor(...COLORS.brand);
+  doc.roundedRect(PAGE_MARGIN_X, cursorY + 0.6, 1.4, 4.4, 0.5, 0.5, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
-  doc.setTextColor(...COLORS.slate900);
-  doc.text(safePdfText(title), PAGE_MARGIN_X + 5, cursorY + 4.4);
+  doc.setFontSize(10);
+  doc.setTextColor(...COLORS.ink);
+  doc.text(safePdfText(title), PAGE_MARGIN_X + 4, cursorY + 4.1);
 
-  if (badgeText) {
-    const cleanBadge = safePdfText(badgeText);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.5);
-    const badgeW = Math.max(doc.getTextWidth(cleanBadge) + 6, 18);
-    const badgeX = PAGE_MARGIN_X + contentWidth - badgeW;
-    doc.setFillColor(...COLORS.slate50);
-    doc.setDrawColor(...COLORS.slate200);
-    doc.setLineWidth(0.25);
-    doc.roundedRect(badgeX, cursorY + 0.3, badgeW, 5.4, 2, 2, 'FD');
-    doc.setTextColor(...accentRgb);
-    doc.text(cleanBadge, badgeX + (badgeW / 2), cursorY + 3.9, { align: 'center' });
+  if (metaText) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...COLORS.inkMuted);
+    doc.text(safePdfText(metaText), PAGE_MARGIN_X + contentWidth, cursorY + 4.1, { align: 'right' });
   }
 
-  doc.setDrawColor(...COLORS.slate200);
-  doc.setLineWidth(0.25);
-  doc.line(PAGE_MARGIN_X, cursorY + 7.5, PAGE_MARGIN_X + contentWidth, cursorY + 7.5);
+  doc.setDrawColor(...COLORS.line);
+  doc.setLineWidth(0.2);
+  doc.line(PAGE_MARGIN_X, cursorY + 6.8, PAGE_MARGIN_X + contentWidth, cursorY + 6.8);
 
-  return cursorY + 10.5;
+  return cursorY + 10;
 }
 
-function drawEmptyNotice(doc, y, message, tone = 'neutral') {
+function drawEmptyNotice(doc, y, message) {
+  const cursorY = ensureSpace(doc, y, 10);
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...COLORS.inkMuted);
+  doc.text(safePdfText(message), PAGE_MARGIN_X + 1, cursorY + 3.5);
+  return cursorY + 10;
+}
+
+function drawSoftCallout(doc, y, title, lines) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const contentWidth = pageWidth - (PAGE_MARGIN_X * 2);
-  let cursorY = ensureSpace(doc, y, 13);
+  const lineH = 3.9;
+  const boxH = 8 + (lines.length * lineH);
+  const cursorY = ensureSpace(doc, y, boxH + 4);
 
-  const isSuccess = tone === 'success';
-  doc.setFillColor(...(isSuccess ? COLORS.greenSoft : COLORS.slate50));
-  doc.setDrawColor(...(isSuccess ? COLORS.greenBorder : COLORS.slate200));
-  doc.setLineWidth(0.25);
-  doc.roundedRect(PAGE_MARGIN_X, cursorY, contentWidth, 9.5, 1.8, 1.8, 'FD');
+  doc.setFillColor(...COLORS.surface);
+  doc.roundedRect(PAGE_MARGIN_X, cursorY, contentWidth, boxH, 1.5, 1.5, 'F');
 
-  doc.setFont('helvetica', isSuccess ? 'bold' : 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...(isSuccess ? COLORS.green : COLORS.slate500));
-  doc.text(safePdfText(message), PAGE_MARGIN_X + 4, cursorY + 6);
+  doc.setFillColor(...COLORS.brand);
+  doc.rect(PAGE_MARGIN_X, cursorY, 1.2, boxH, 'F');
 
-  return cursorY + 14;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(...COLORS.brandDark);
+  doc.text(safePdfText(title), PAGE_MARGIN_X + 4.2, cursorY + 4.8);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.3);
+  doc.setTextColor(...COLORS.inkSecondary);
+  lines.forEach((line, idx) => {
+    doc.text(line, PAGE_MARGIN_X + 4.2, cursorY + 9.1 + (idx * lineH));
+  });
+
+  return cursorY + boxH + 4.5;
 }
 
 function formatPdfActionReportBlock(summary) {
   if (!summary?.hasContent) return '';
 
   const lines = [];
-  const headerParts = ['RELATÓRIO DE AÇÕES'];
+  const headerParts = ['Relatório de Ações'];
   if (summary.reportNumber) {
     headerParts[0] = `${headerParts[0]} (Nº ${summary.reportNumber})`;
   }
@@ -162,7 +178,7 @@ function formatPdfActionReportBlock(summary) {
       lines.push(`  ${safePdfText(`Irregularidades: ${a.irregularities.join('; ')}`)}`);
     }
     if (a.recommendations.length > 0) {
-      lines.push(`  ${safePdfText(`Ações Recomendadas: ${a.recommendations.join('; ')}`)}`);
+      lines.push(`  ${safePdfText(`Recomendações: ${a.recommendations.join('; ')}`)}`);
     }
   });
 
@@ -179,15 +195,53 @@ function formatPdfActionReportBlock(summary) {
 function getStatusCellStyle(rawText) {
   const norm = String(rawText || '').toLowerCase();
   if (norm.includes('conclu') || norm.includes('enviado') || norm.includes('feito') || norm.includes('entregue') || norm.includes('vig')) {
-    return { textColor: COLORS.green, fillColor: COLORS.greenBgBadge, fontStyle: 'bold' };
+    return { textColor: COLORS.green, fillColor: COLORS.greenSoft, fontStyle: 'bold' };
   }
   if (norm.includes('vencid') || norm.includes('nao feito') || norm.includes('não feito')) {
-    return { textColor: COLORS.red, fillColor: COLORS.redBgBadge, fontStyle: 'bold' };
+    return { textColor: COLORS.red, fillColor: COLORS.redSoft, fontStyle: 'bold' };
   }
   if (norm.includes('sem eventos')) {
-    return { textColor: COLORS.slate500, fillColor: COLORS.slate50, fontStyle: 'normal' };
+    return { textColor: COLORS.inkMuted, fillColor: COLORS.surface, fontStyle: 'normal' };
   }
-  return { textColor: COLORS.amber, fillColor: COLORS.amberBgBadge, fontStyle: 'bold' };
+  return { textColor: COLORS.amber, fillColor: COLORS.amberSoft, fontStyle: 'bold' };
+}
+
+// Desenha apenas linhas horizontais finas nas tabelas (estética editorial minimalista)
+function drawMinimalRowRule(doc, hookData) {
+  const { cell, section } = hookData;
+  if (section === 'head') {
+    doc.setDrawColor(...COLORS.lineStrong);
+    doc.setLineWidth(0.3);
+    doc.line(cell.x, cell.y + cell.height, cell.x + cell.width, cell.y + cell.height);
+  } else if (section === 'body') {
+    doc.setDrawColor(...COLORS.line);
+    doc.setLineWidth(0.15);
+    doc.line(cell.x, cell.y + cell.height, cell.x + cell.width, cell.y + cell.height);
+  }
+}
+
+function buildMinimalTableBase(startY, tableMargin, contentWidth) {
+  return {
+    startY,
+    margin: tableMargin,
+    tableWidth: contentWidth,
+    theme: 'plain',
+    styles: {
+      fontSize: 7.4,
+      cellPadding: { top: 2.5, right: 2.2, bottom: 2.5, left: 2.2 },
+      overflow: 'linebreak',
+      textColor: COLORS.ink,
+      lineWidth: 0,
+      valign: 'middle',
+    },
+    headStyles: {
+      fillColor: COLORS.headFill,
+      textColor: COLORS.inkSecondary,
+      fontStyle: 'bold',
+      fontSize: 7.1,
+      cellPadding: { top: 2.4, right: 2.2, bottom: 2.4, left: 2.2 },
+    },
+  };
 }
 
 export async function generateClientMonthlyReportPdf(params) {
@@ -226,27 +280,24 @@ export async function generateClientMonthlyReportPdf(params) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();   // 210mm
   const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
-  const contentWidth = pageWidth - (PAGE_MARGIN_X * 2); // 182mm
+  const contentWidth = pageWidth - (PAGE_MARGIN_X * 2); // 180mm
   const generatedAt = formatNow();
   const isMultiCompany = targetCompanies.length > 1;
   const tableMargin = { top: RUNNING_TOP_Y, bottom: BOTTOM_MARGIN, left: PAGE_MARGIN_X, right: PAGE_MARGIN_X };
 
   // =========================================================================
-  // 1. CABEÇALHO HERO (PÁGINA 1)
+  // 1. CABEÇALHO EDITORIAL MINIMALISTA (PÁGINA 1)
   // =========================================================================
-  doc.setFillColor(...COLORS.petrol);
-  doc.rect(0, 0, pageWidth, 29, 'F');
-  doc.setFillColor(...COLORS.teal);
-  doc.rect(0, 29, pageWidth, 2, 'F');
+  // Filete superior sutil na cor da marca
+  doc.setFillColor(...COLORS.brand);
+  doc.rect(0, 0, pageWidth, 1.5, 'F');
 
-  // Caixa branca para o logo mantendo proporção original
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(PAGE_MARGIN_X, 5, 31, 19, 2, 2, 'F');
+  let logoRightX = PAGE_MARGIN_X;
   if (logoBase64) {
     try {
       const props = doc.getImageProperties(logoBase64);
-      const boxW = 27;
-      const boxH = 15;
+      const boxW = 28;
+      const boxH = 13;
       const ratio = props.width / props.height;
       let renderW = boxW;
       let renderH = renderW / ratio;
@@ -254,155 +305,140 @@ export async function generateClientMonthlyReportPdf(params) {
         renderH = boxH;
         renderW = renderH * ratio;
       }
-      const imgX = PAGE_MARGIN_X + (31 - renderW) / 2;
-      const imgY = 5 + (19 - renderH) / 2;
-      doc.addImage(logoBase64, 'PNG', imgX, imgY, renderW, renderH, undefined, 'FAST');
+      const imgY = 9 + (boxH - renderH) / 2;
+      doc.addImage(logoBase64, 'PNG', PAGE_MARGIN_X, imgY, renderW, renderH, undefined, 'FAST');
+      logoRightX = PAGE_MARGIN_X + renderW + 5;
     } catch {
       // Ignora erro de imagem do logo
     }
   }
 
+  // Eyebrow + Título
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.setTextColor(...COLORS.skyLight);
-  doc.text('TOTALSAFETY & ECOCLINIC - GESTÃO INTEGRADA EM SST', PAGE_MARGIN_X + 35, 10);
+  doc.setFontSize(6.8);
+  doc.setTextColor(...COLORS.brand);
+  doc.text('TOTALSAFETY & ECOCLINIC  |  GESTÃO INTEGRADA EM SST', logoRightX, 12.2);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13.2);
-  doc.setTextColor(255, 255, 255);
-  doc.text('RELATÓRIO DE ATIVIDADES E ENTREGÁVEIS', PAGE_MARGIN_X + 35, 16.5);
+  doc.setFontSize(14);
+  doc.setTextColor(...COLORS.ink);
+  doc.text('Relatório de Atividades e Entregáveis', logoRightX, 18.8);
+
+  // Período e emissão discretos à direita
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.2);
+  doc.setTextColor(...COLORS.ink);
+  doc.text(safePdfText(periodLabel), pageWidth - PAGE_MARGIN_X, 13.5, { align: 'right' });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(226, 232, 240);
-  doc.text(
-    safePdfText(`Período de Referência: ${periodLabel}   |   Emissão: ${generatedAt}`),
-    PAGE_MARGIN_X + 35,
-    22.5
-  );
+  doc.setFontSize(7.1);
+  doc.setTextColor(...COLORS.inkMuted);
+  doc.text(safePdfText(`Emitido em ${generatedAt}`), pageWidth - PAGE_MARGIN_X, 18.2, { align: 'right' });
 
-  let y = 36;
+  // Divisória fina abaixo do cabeçalho
+  doc.setDrawColor(...COLORS.line);
+  doc.setLineWidth(0.25);
+  doc.line(PAGE_MARGIN_X, 25.5, PAGE_MARGIN_X + contentWidth, 25.5);
+
+  let y = 30.5;
 
   // =========================================================================
-  // 2. CARTÃO DE IDENTIFICAÇÃO (EMPRESA OU GRUPO ECONÔMICO)
+  // 2. BLOCO DE IDENTIFICAÇÃO (CLEAN, SEM BORDAS PESADAS)
   // =========================================================================
-  const cardHeight = 26;
-  doc.setFillColor(...COLORS.slate50);
-  doc.setDrawColor(...COLORS.slate200);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(PAGE_MARGIN_X, y, contentWidth, cardHeight, 2, 2, 'FD');
+  const cardHeight = 25;
+  doc.setFillColor(...COLORS.surface);
+  doc.setDrawColor(...COLORS.line);
+  doc.setLineWidth(0.2);
+  doc.roundedRect(PAGE_MARGIN_X, y, contentWidth, cardHeight, 1.8, 1.8, 'FD');
 
-  doc.setFillColor(...COLORS.blue);
-  doc.roundedRect(PAGE_MARGIN_X, y, 3, cardHeight, 1.5, 1.5, 'F');
-  doc.rect(PAGE_MARGIN_X + 1.5, y, 1.5, cardHeight, 'F');
+  const metaItems = [];
+  let entityEyebrow = '';
+  let entityTitle = '';
 
   if (!isMultiCompany && targetCompanies[0]) {
     const comp = targetCompanies[0];
     const tech = comp.tecnicoResponsavel || comp.responsible || selectedGroup?.tecnicoResponsavel || 'Não definido';
     const sup = comp.supervisor || comp.supportResponsible || selectedGroup?.supervisor || 'Não definido';
-    const groupText = comp.groupName && comp.groupName !== 'Sem Grupo' ? comp.groupName : (selectedGroupName || 'Individual / Sem Grupo');
+    const groupText = comp.groupName && comp.groupName !== 'Sem Grupo' ? comp.groupName : (selectedGroupName || 'Individual');
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(...COLORS.blue);
-    doc.text('EMPRESA CLIENTE SELECIONADA', PAGE_MARGIN_X + 6, y + 5.5);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
-    doc.setTextColor(...COLORS.slate900);
-    doc.text(safePdfText(comp.name || 'Empresa').toUpperCase(), PAGE_MARGIN_X + 6, y + 11.5, { maxWidth: contentWidth - 10 });
-
-    const leftColX = PAGE_MARGIN_X + 6;
-    const rightColX = PAGE_MARGIN_X + 98;
-
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...COLORS.slate700);
-    doc.text('CNPJ:', leftColX, y + 17.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(safePdfText(comp.cnpj || 'Não informado'), leftColX + 11, y + 17.5);
-
-    doc.setFont('helvetica', 'bold');
-    doc.text('Grupo Econômico:', leftColX, y + 22.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(safePdfText(groupText), leftColX + 29, y + 22.5, { maxWidth: 60 });
-
-    doc.setFont('helvetica', 'bold');
-    doc.text('Técnico Responsável:', rightColX, y + 17.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(safePdfText(tech), rightColX + 33, y + 17.5, { maxWidth: 48 });
-
-    doc.setFont('helvetica', 'bold');
-    doc.text('Supervisor SST:', rightColX, y + 22.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(safePdfText(sup), rightColX + 25, y + 22.5, { maxWidth: 56 });
+    entityEyebrow = 'EMPRESA CLIENTE';
+    entityTitle = comp.name || 'Empresa';
+    metaItems.push(
+      { label: 'CNPJ', value: comp.cnpj || 'Não informado', width: 42 },
+      { label: 'GRUPO ECONÔMICO', value: groupText, width: 48 },
+      { label: 'TÉCNICO RESPONSÁVEL', value: tech, width: 44 },
+      { label: 'SUPERVISOR SST', value: sup, width: 38 }
+    );
   } else {
     const scopeLabel = selectedGroup?.name
-      ? `GRUPO ECONÔMICO: ${selectedGroup.name}`
-      : (selectedGroupName || 'TODAS AS EMPRESAS');
+      ? selectedGroup.name
+      : (selectedGroupName || 'Todas as Empresas');
     const tech = selectedGroup?.tecnicoResponsavel || 'Equipe Técnica TotalSafety';
     const sup = selectedGroup?.supervisor || 'Coordenação SST';
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(...COLORS.blue);
-    doc.text('ESCOPO DO RELATÓRIO CONSOLIDADO', PAGE_MARGIN_X + 6, y + 5.5);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
-    doc.setTextColor(...COLORS.slate900);
-    doc.text(safePdfText(scopeLabel).toUpperCase(), PAGE_MARGIN_X + 6, y + 11.5, { maxWidth: contentWidth - 10 });
-
-    const leftColX = PAGE_MARGIN_X + 6;
-    const rightColX = PAGE_MARGIN_X + 98;
-
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(...COLORS.slate700);
-    doc.text('Empresas no escopo:', leftColX, y + 17.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`${targetCompanies.length} unidade(s) ativa(s)`, leftColX + 33, y + 17.5);
-
-    doc.setFont('helvetica', 'bold');
-    doc.text('Período:', leftColX, y + 22.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(safePdfText(periodLabel), leftColX + 15, y + 22.5);
-
-    doc.setFont('helvetica', 'bold');
-    doc.text('Técnico do Grupo:', rightColX, y + 17.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(safePdfText(tech), rightColX + 29, y + 17.5, { maxWidth: 52 });
-
-    doc.setFont('helvetica', 'bold');
-    doc.text('Supervisor:', rightColX, y + 22.5);
-    doc.setFont('helvetica', 'normal');
-    doc.text(safePdfText(sup), rightColX + 19, y + 22.5, { maxWidth: 62 });
+    entityEyebrow = selectedGroup?.name ? 'GRUPO ECONÔMICO' : 'ESCOPO CONSOLIDADO';
+    entityTitle = scopeLabel;
+    metaItems.push(
+      { label: 'UNIDADES ATIVAS', value: plural(targetCompanies.length, 'unidade', 'unidades'), width: 36 },
+      { label: 'PERÍODO', value: periodLabel, width: 40 },
+      { label: 'TÉCNICO RESPONSÁVEL', value: tech, width: 50 },
+      { label: 'SUPERVISOR SST', value: sup, width: 46 }
+    );
   }
 
-  y += cardHeight + 5;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.4);
+  doc.setTextColor(...COLORS.brand);
+  doc.text(entityEyebrow, PAGE_MARGIN_X + 4.5, y + 5.2);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(...COLORS.ink);
+  doc.text(safePdfText(entityTitle), PAGE_MARGIN_X + 4.5, y + 10.6, { maxWidth: contentWidth - 9 });
+
+  // Hairline sutil separando nome dos metadados
+  doc.setDrawColor(...COLORS.line);
+  doc.setLineWidth(0.15);
+  doc.line(PAGE_MARGIN_X + 4.5, y + 13.4, PAGE_MARGIN_X + contentWidth - 4.5, y + 13.4);
+
+  let metaX = PAGE_MARGIN_X + 4.5;
+  metaItems.forEach((m) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.0);
+    doc.setTextColor(...COLORS.inkLight);
+    doc.text(safePdfText(m.label), metaX, y + 17.5);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...COLORS.inkSecondary);
+    doc.text(safePdfText(m.value), metaX, y + 21.8, { maxWidth: m.width - 3 });
+    metaX += m.width;
+  });
+
+  y += cardHeight + 6;
 
   // =========================================================================
-  // 3. CARDS DE INDICADORES EXECUTIVOS (SOMENTE SEÇÕES ATIVAS)
+  // 3. INDICADORES EXECUTIVOS (CARDS LEVES E MINIMALISTAS)
   // =========================================================================
   const kpiCards = [];
   if (includeCalendar) {
     const doneCount = calendarItems.filter((i) => i.statusKey === 'concluido').length;
     const schedCount = calendarItems.length - doneCount;
     kpiCards.push({
-      label: 'ATIVIDADES CALENDÁRIO',
+      label: 'ATIVIDADES NO PERÍODO',
       value: String(calendarItems.length),
-      sub: `${doneCount} concl. | ${schedCount} agend./outros`,
-      accent: COLORS.blue,
+      sub: `${doneCount} concl.  |  ${schedCount} agend.`,
+      highlight: calendarItems.length > 0,
     });
   }
   if (includeSggExams) {
     kpiCards.push({
-      label: 'EXAMES REALIZADOS (SGG)',
+      label: 'EXAMES REALIZADOS',
       value: String(sggExamsSummary.totalExams),
       sub: sggExamsSummary.totalExams > 0
-        ? `${sggExamsSummary.totalClinical} ASO | ${sggExamsSummary.totalComplementary} compl. | ${sggExamsSummary.daysCount} data(s)`
+        ? `${sggExamsSummary.totalClinical} ASO  |  ${sggExamsSummary.totalComplementary} compl.`
         : 'Sem registros no período',
-      accent: COLORS.purple,
+      highlight: sggExamsSummary.totalExams > 0,
     });
   }
   if (includeDeliverables && deliverableRows.length > 0) {
@@ -410,71 +446,67 @@ export async function generateClientMonthlyReportPdf(params) {
       label: 'PROGRAMAS E LAUDOS',
       value: String(deliverableRows.length),
       sub: programRevisionsInPeriod.length > 0
-        ? `Em vigência | ${programRevisionsInPeriod.length} revisão(ões)`
+        ? `Em vigência  |  ${plural(programRevisionsInPeriod.length, 'revisão', 'revisões')}`
         : 'Em vigência',
-      accent: COLORS.green,
+      highlight: true,
     });
   }
   if (includeEsocial && includeS2240 && esocialS2240Rows.length > 0) {
     const value2240 = esocialS2240Rows.length === 1
       ? 'Enviado'
-      : `${esocialS2240Rows.length} enviado(s)`;
+      : String(esocialS2240Rows.length);
     kpiCards.push({
       label: 'ESOCIAL S-2240',
       value: safePdfText(value2240),
       sub: esocialS2240Rows.length === 1 ? esocialS2240Rows[0].periodDisplay : 'Competências enviadas',
-      accent: COLORS.teal,
+      highlight: true,
     });
   }
   if (includeEsocial && includeS2210 && esocialS2210Rows.length > 0) {
     kpiCards.push({
       label: 'ESOCIAL S-2210 (CAT)',
-      value: `${esocialS2210Rows.length} enviado(s)`,
-      sub: 'Eventos enviados no período',
-      accent: COLORS.teal,
+      value: String(esocialS2210Rows.length),
+      sub: plural(esocialS2210Rows.length, 'evento enviado', 'eventos enviados'),
+      highlight: true,
     });
   }
 
   if (kpiCards.length > 0) {
-    const gap = 3;
+    const gap = 3.5;
     const cardW = (contentWidth - gap * (kpiCards.length - 1)) / kpiCards.length;
-    const kpiH = 19;
+    const kpiH = 19.5;
 
     kpiCards.forEach((card, idx) => {
       const cardX = PAGE_MARGIN_X + idx * (cardW + gap);
-      doc.setFillColor(255, 255, 255);
-      doc.setDrawColor(...COLORS.slate200);
-      doc.setLineWidth(0.3);
+      doc.setFillColor(...COLORS.white);
+      doc.setDrawColor(...COLORS.line);
+      doc.setLineWidth(0.2);
       doc.roundedRect(cardX, y, cardW, kpiH, 1.8, 1.8, 'FD');
 
-      doc.setFillColor(...card.accent);
-      doc.roundedRect(cardX, y, cardW, 1.6, 1, 1, 'F');
-      doc.rect(cardX, y + 0.8, cardW, 0.8, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.2);
+      doc.setTextColor(...COLORS.inkMuted);
+      doc.text(safePdfText(card.label), cardX + 3.5, y + 5.2, { maxWidth: cardW - 7 });
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.5);
-      doc.setTextColor(...COLORS.slate500);
-      doc.text(safePdfText(card.label), cardX + 3, y + 5.5, { maxWidth: cardW - 6 });
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(12);
-      doc.setTextColor(...card.accent);
-      doc.text(safePdfText(card.value), cardX + 3, y + 11.8, { maxWidth: cardW - 6 });
+      doc.setFontSize(13.5);
+      doc.setTextColor(...(card.highlight ? COLORS.brand : COLORS.inkLight));
+      doc.text(safePdfText(card.value), cardX + 3.5, y + 12.2, { maxWidth: cardW - 7 });
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.8);
-      doc.setTextColor(...COLORS.slate700);
-      doc.text(safePdfText(card.sub), cardX + 3, y + 16.5, { maxWidth: cardW - 6 });
+      doc.setFontSize(6.7);
+      doc.setTextColor(...COLORS.inkMuted);
+      doc.text(safePdfText(card.sub), cardX + 3.5, y + 16.8, { maxWidth: cardW - 7 });
     });
 
-    y += kpiH + 7;
+    y += kpiH + 8.5;
   }
 
   // =========================================================================
-  // 4. SEÇÃO 1 — RESUMO POR EMPRESA (QUANDO MÚLTIPLAS EMPRESAS)
+  // 4. SEÇÃO 1 — RESUMO CONSOLIDADO POR EMPRESA (QUANDO MÚLTIPLAS EMPRESAS)
   // =========================================================================
   if (isMultiCompany) {
-    y = drawSectionHeader(doc, y, 'Resumo Consolidado por Empresa', `${targetCompanies.length} empresas`, COLORS.petrol);
+    y = drawSectionHeader(doc, y, 'Resumo por Empresa', plural(targetCompanies.length, 'empresa', 'empresas'));
 
     const showGroupCol = !selectedGroup;
     const showS2240Col = includeEsocial && includeS2240 && esocialS2240Rows.length > 0;
@@ -482,7 +514,7 @@ export async function generateClientMonthlyReportPdf(params) {
 
     const summaryCols = [{ header: 'Empresa', dataKey: 'empresa' }];
     if (showGroupCol) summaryCols.push({ header: 'Grupo', dataKey: 'grupo' });
-    if (includeDeliverables) summaryCols.push({ header: 'Prog./Laudos', dataKey: 'prog' });
+    if (includeDeliverables) summaryCols.push({ header: 'Vigentes', dataKey: 'prog' });
     if (includeCalendar && includeTrainings) summaryCols.push({ header: 'Trein.', dataKey: 'trn' });
     if (includeCalendar && includePericia) summaryCols.push({ header: 'Perícia', dataKey: 'per' });
     if (includeCalendar && includeMonitoramento) summaryCols.push({ header: 'Monit.', dataKey: 'mon' });
@@ -537,7 +569,7 @@ export async function generateClientMonthlyReportPdf(params) {
     });
 
     summaryRows.push({
-      empresa: `TOTAL GERAL (${targetCompanies.length} empresas)`,
+      empresa: `Total (${plural(targetCompanies.length, 'empresa', 'empresas')})`,
       grupo: '-',
       prog: String(totDelivAll),
       trn: String(totTrn),
@@ -551,11 +583,11 @@ export async function generateClientMonthlyReportPdf(params) {
     });
 
     const fixedColWidths = {
-      prog: 18,
-      trn: 12,
-      per: 13,
-      mon: 13,
-      out: 13,
+      prog: 17,
+      trn: 13,
+      per: 14,
+      mon: 14,
+      out: 14,
       exames: 15,
       s2240: 16,
       s2210: 16,
@@ -567,51 +599,35 @@ export async function generateClientMonthlyReportPdf(params) {
       if (col.dataKey === 'empresa') {
         summaryColumnStyles[index] = { cellWidth: showGroupCol ? Math.round(flexW * 0.62) : flexW, fontStyle: 'bold' };
       } else if (col.dataKey === 'grupo') {
-        summaryColumnStyles[index] = { cellWidth: flexW - Math.round(flexW * 0.62) };
+        summaryColumnStyles[index] = { cellWidth: flexW - Math.round(flexW * 0.62), textColor: COLORS.inkMuted };
       } else {
         summaryColumnStyles[index] = { cellWidth: fixedColWidths[col.dataKey], halign: 'center' };
       }
     });
 
     autoTable(doc, {
-      startY: y,
-      margin: tableMargin,
-      tableWidth: contentWidth,
+      ...buildMinimalTableBase(y, tableMargin, contentWidth),
       columns: summaryCols,
       body: summaryRows,
-      styles: {
-        fontSize: 7.2,
-        cellPadding: 1.8,
-        overflow: 'linebreak',
-        textColor: COLORS.slate900,
-        lineColor: COLORS.slate200,
-        lineWidth: 0.15,
-      },
-      headStyles: {
-        fillColor: COLORS.petrol,
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-        fontSize: 7.3,
-      },
-      alternateRowStyles: { fillColor: COLORS.slate50 },
       columnStyles: summaryColumnStyles,
       didParseCell: (hookData) => {
         if (hookData.section === 'body' && hookData.row.raw?.__isTotal) {
-          hookData.cell.styles.fillColor = COLORS.slate200;
+          hookData.cell.styles.fillColor = COLORS.surface;
           hookData.cell.styles.fontStyle = 'bold';
-          hookData.cell.styles.textColor = COLORS.slate900;
+          hookData.cell.styles.textColor = COLORS.ink;
         }
       },
+      didDrawCell: (hookData) => drawMinimalRowRule(doc, hookData),
     });
 
-    y = doc.lastAutoTable.finalY + 7;
+    y = doc.lastAutoTable.finalY + 9;
   }
 
   // =========================================================================
-  // 5. SEÇÃO 2 — ATIVIDADES DO CALENDÁRIO
+  // 5. SEÇÃO 2 — ATIVIDADES DO CALENDÁRIO (+ RELATÓRIO DE AÇÕES SST SEM FOTOS)
   // =========================================================================
   if (includeCalendar) {
-    y = drawSectionHeader(doc, y, 'Atividades Realizadas e Agendadas (Calendário)', `${calendarItems.length} registro(s)`, COLORS.blue);
+    y = drawSectionHeader(doc, y, 'Atividades do Calendário', plural(calendarItems.length, 'registro', 'registros'));
 
     const activeCatChips = [];
     if (includeTrainings) activeCatChips.push(`Treinamentos: ${countsByCategory.treinamento}`);
@@ -619,13 +635,13 @@ export async function generateClientMonthlyReportPdf(params) {
     if (includeMonitoramento) activeCatChips.push(`Monitoramento: ${countsByCategory.monitoramento}`);
     if (includeOtherCalendar) activeCatChips.push(`Visita / DDS / Mês em Cores / In Loco: ${countsByCategory.outros}`);
 
-    if (activeCatChips.length > 0) {
-      y = ensureSpace(doc, y, 8);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.4);
-      doc.setTextColor(...COLORS.slate700);
-      doc.text(safePdfText(activeCatChips.join('   |   ')), PAGE_MARGIN_X, y + 1.5, { maxWidth: contentWidth });
-      y += 5.5;
+    if (activeCatChips.length > 0 && calendarItems.length > 0) {
+      y = ensureSpace(doc, y, 7);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...COLORS.inkMuted);
+      doc.text(safePdfText(activeCatChips.join('   |   ')), PAGE_MARGIN_X, y + 0.8, { maxWidth: contentWidth });
+      y += 4.5;
     }
 
     if (calendarItems.length > 0) {
@@ -658,10 +674,10 @@ export async function generateClientMonthlyReportPdf(params) {
               colSpan: calHeaders.length,
               __isReportDetail: true,
               styles: {
-                fillColor: [241, 245, 249],
-                textColor: COLORS.slate700,
-                fontSize: 6.9,
-                cellPadding: { top: 2.2, right: 3, bottom: 2.2, left: 4.5 },
+                fillColor: COLORS.surface,
+                textColor: COLORS.inkSecondary,
+                fontSize: 7.0,
+                cellPadding: { top: 2.8, right: 3.2, bottom: 2.8, left: 5.0 },
                 fontStyle: 'normal',
                 halign: 'left',
               },
@@ -672,42 +688,25 @@ export async function generateClientMonthlyReportPdf(params) {
 
       const calColStyles = isMultiCompany
         ? {
-            0: { cellWidth: 23, halign: 'center' },
-            1: { cellWidth: 36 },
-            2: { cellWidth: 27 },
-            3: { cellWidth: 46 },
-            4: { cellWidth: 29 },
+            0: { cellWidth: 24, halign: 'center' },
+            1: { cellWidth: 37 },
+            2: { cellWidth: 25 },
+            3: { cellWidth: 45 },
+            4: { cellWidth: 28 },
             5: { cellWidth: 21, halign: 'center' },
           }
         : {
             0: { cellWidth: 26, halign: 'center' },
-            1: { cellWidth: 32 },
+            1: { cellWidth: 30 },
             2: { cellWidth: 68 },
             3: { cellWidth: 34 },
             4: { cellWidth: 22, halign: 'center' },
           };
 
       autoTable(doc, {
-        startY: y,
-        margin: tableMargin,
-        tableWidth: contentWidth,
+        ...buildMinimalTableBase(y, tableMargin, contentWidth),
         head: [calHeaders],
         body: calBody,
-        styles: {
-          fontSize: 7.4,
-          cellPadding: 2,
-          overflow: 'linebreak',
-          textColor: COLORS.slate900,
-          lineColor: COLORS.slate200,
-          lineWidth: 0.15,
-        },
-        headStyles: {
-          fillColor: COLORS.blue,
-          textColor: [255, 255, 255],
-          fontStyle: 'bold',
-          fontSize: 7.5,
-        },
-        alternateRowStyles: { fillColor: COLORS.slate50 },
         columnStyles: calColStyles,
         didParseCell: (hookData) => {
           if (hookData.section === 'body' && !hookData.cell.raw?.__isReportDetail && hookData.column.index === statusColIndex) {
@@ -716,14 +715,15 @@ export async function generateClientMonthlyReportPdf(params) {
           }
         },
         didDrawCell: (hookData) => {
+          drawMinimalRowRule(doc, hookData);
           if (hookData.section === 'body' && hookData.cell.raw?.__isReportDetail) {
-            doc.setFillColor(...COLORS.teal);
-            doc.rect(hookData.cell.x, hookData.cell.y, 1.4, hookData.cell.height, 'F');
+            doc.setFillColor(...COLORS.brand);
+            doc.rect(hookData.cell.x, hookData.cell.y, 1.2, hookData.cell.height, 'F');
           }
         },
       });
 
-      y = doc.lastAutoTable.finalY + 7;
+      y = doc.lastAutoTable.finalY + 9;
     } else {
       y = drawEmptyNotice(doc, y, 'Nenhuma atividade registrada no calendário para os filtros selecionados.');
     }
@@ -734,42 +734,42 @@ export async function generateClientMonthlyReportPdf(params) {
   // =========================================================================
   if (includeSggExams) {
     const exBadge = sggExamsSummary.totalExams > 0
-      ? `${sggExamsSummary.totalExams} exame(s) em ${sggExamsSummary.daysCount} data(s)`
+      ? `${plural(sggExamsSummary.totalExams, 'exame', 'exames')} em ${plural(sggExamsSummary.daysCount, 'data', 'datas')}`
       : '0 exames';
-    y = drawSectionHeader(doc, y, 'Exames Ocupacionais Realizados por Data (SGG)', exBadge, COLORS.purple);
+    y = drawSectionHeader(doc, y, 'Exames Ocupacionais Realizados (SGG)', exBadge);
 
     if (sggExamsDailyRows.length > 0) {
-      y = ensureSpace(doc, y, 8);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.4);
-      doc.setTextColor(...COLORS.slate700);
+      y = ensureSpace(doc, y, 7);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(...COLORS.inkMuted);
       doc.text(
         safePdfText(
-          `Total de exames: ${sggExamsSummary.totalExams}   |   Clínicos / ASO: ${sggExamsSummary.totalClinical}   |   Complementares: ${sggExamsSummary.totalComplementary}   |   Colaboradores atendidos: ${sggExamsSummary.totalEmployees}`
+          `Total: ${sggExamsSummary.totalExams}   |   Clínicos / ASO: ${sggExamsSummary.totalClinical}   |   Complementares: ${sggExamsSummary.totalComplementary}   |   Colaboradores atendidos: ${sggExamsSummary.totalEmployees}`
         ),
         PAGE_MARGIN_X,
-        y + 1.5,
+        y + 0.8,
         { maxWidth: contentWidth }
       );
-      y += 5.5;
+      y += 4.5;
 
       const exColumns = isMultiCompany
         ? [
             { header: 'Data', dataKey: 'data' },
             { header: 'Empresa', dataKey: 'empresa' },
-            { header: 'Qtd. Exames', dataKey: 'qtd' },
-            { header: 'Clínico/ASO', dataKey: 'clinico' },
+            { header: 'Total', dataKey: 'qtd' },
+            { header: 'Clínico', dataKey: 'clinico' },
             { header: 'Compl.', dataKey: 'compl' },
             { header: 'Colab.', dataKey: 'colab' },
-            { header: 'Detalhamento dos Exames Realizados', dataKey: 'detalhes' },
+            { header: 'Detalhamento dos Exames', dataKey: 'detalhes' },
           ]
         : [
             { header: 'Data', dataKey: 'data' },
-            { header: 'Qtd. Exames', dataKey: 'qtd' },
-            { header: 'Clínico/ASO', dataKey: 'clinico' },
+            { header: 'Total', dataKey: 'qtd' },
+            { header: 'Clínico', dataKey: 'clinico' },
             { header: 'Compl.', dataKey: 'compl' },
             { header: 'Colab.', dataKey: 'colab' },
-            { header: 'Detalhamento dos Exames Realizados', dataKey: 'detalhes' },
+            { header: 'Detalhamento dos Exames', dataKey: 'detalhes' },
           ];
 
       const exBody = sggExamsDailyRows.map((r) => ({
@@ -783,13 +783,13 @@ export async function generateClientMonthlyReportPdf(params) {
       }));
 
       exBody.push({
-        data: 'TOTAL',
-        empresa: `${sggExamsSummary.daysCount} data(s)`,
+        data: 'Total',
+        empresa: plural(sggExamsSummary.daysCount, 'data', 'datas'),
         qtd: String(sggExamsSummary.totalExams),
         clinico: String(sggExamsSummary.totalClinical),
         compl: String(sggExamsSummary.totalComplementary),
         colab: String(sggExamsSummary.totalEmployees),
-        detalhes: safePdfText(`${sggExamsByType.length} tipo(s) distinto(s) no período`),
+        detalhes: safePdfText(`${plural(sggExamsByType.length, 'tipo distinto', 'tipos distintos')} no período`),
         __isTotal: true,
       });
 
@@ -797,56 +797,40 @@ export async function generateClientMonthlyReportPdf(params) {
         ? {
             0: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
             1: { cellWidth: 38 },
-            2: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
-            3: { cellWidth: 18, halign: 'center' },
+            2: { cellWidth: 15, halign: 'center', fontStyle: 'bold' },
+            3: { cellWidth: 16, halign: 'center' },
             4: { cellWidth: 15, halign: 'center' },
             5: { cellWidth: 14, halign: 'center' },
-            6: { cellWidth: 59 },
+            6: { cellWidth: 62 },
           }
         : {
             0: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
-            1: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
-            2: { cellWidth: 21, halign: 'center' },
+            1: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
+            2: { cellWidth: 19, halign: 'center' },
             3: { cellWidth: 17, halign: 'center' },
             4: { cellWidth: 16, halign: 'center' },
-            5: { cellWidth: 86 },
+            5: { cellWidth: 88 },
           };
 
       autoTable(doc, {
-        startY: y,
-        margin: tableMargin,
-        tableWidth: contentWidth,
+        ...buildMinimalTableBase(y, tableMargin, contentWidth),
         columns: exColumns,
         body: exBody,
-        styles: {
-          fontSize: 7.3,
-          cellPadding: 1.9,
-          overflow: 'linebreak',
-          textColor: COLORS.slate900,
-          lineColor: COLORS.slate200,
-          lineWidth: 0.15,
-        },
-        headStyles: {
-          fillColor: COLORS.purple,
-          textColor: [255, 255, 255],
-          fontStyle: 'bold',
-          fontSize: 7.4,
-        },
-        alternateRowStyles: { fillColor: COLORS.slate50 },
         columnStyles: exColStyles,
         didParseCell: (hookData) => {
           if (hookData.section === 'body' && hookData.row.raw?.__isTotal) {
-            hookData.cell.styles.fillColor = COLORS.slate200;
+            hookData.cell.styles.fillColor = COLORS.surface;
             hookData.cell.styles.fontStyle = 'bold';
-            hookData.cell.styles.textColor = COLORS.slate900;
+            hookData.cell.styles.textColor = COLORS.ink;
           } else if (hookData.section === 'body' && hookData.column.dataKey === 'qtd') {
-            hookData.cell.styles.textColor = COLORS.purple;
+            hookData.cell.styles.textColor = COLORS.brand;
             hookData.cell.styles.fontStyle = 'bold';
           }
         },
+        didDrawCell: (hookData) => drawMinimalRowRule(doc, hookData),
       });
 
-      y = doc.lastAutoTable.finalY + 4;
+      y = doc.lastAutoTable.finalY + 5;
 
       if (sggExamsByType.length > 0) {
         const typeSummaryLine = sggExamsByType
@@ -855,31 +839,11 @@ export async function generateClientMonthlyReportPdf(params) {
           .join('  |  ') + (sggExamsByType.length > 14 ? `  |  +${sggExamsByType.length - 14} outro(s)` : '');
 
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.4);
-        const wrapped = doc.splitTextToSize(safePdfText(typeSummaryLine), contentWidth - 8);
-        const boxH = 7.5 + (wrapped.length * 3.8);
-        y = ensureSpace(doc, y, boxH + 4);
-
-        doc.setFillColor(...COLORS.purpleSoft);
-        doc.setDrawColor(...COLORS.purple);
-        doc.setLineWidth(0.25);
-        doc.roundedRect(PAGE_MARGIN_X, y, contentWidth, boxH, 1.8, 1.8, 'FD');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
-        doc.setTextColor(...COLORS.purple);
-        doc.text('Resumo por tipo de exame realizado no período:', PAGE_MARGIN_X + 4, y + 4.8);
-
-        doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.3);
-        doc.setTextColor(...COLORS.slate900);
-        wrapped.forEach((line, idx) => {
-          doc.text(line, PAGE_MARGIN_X + 4, y + 9.0 + (idx * 3.8));
-        });
-
-        y += boxH + 5;
+        const wrapped = doc.splitTextToSize(safePdfText(typeSummaryLine), contentWidth - 8);
+        y = drawSoftCallout(doc, y, 'Resumo por tipo de exame realizado no período', wrapped) + 3;
       } else {
-        y += 3;
+        y += 4;
       }
     } else {
       y = drawEmptyNotice(doc, y, 'Nenhum exame realizado encontrado no SGG para o período selecionado.');
@@ -894,20 +858,20 @@ export async function generateClientMonthlyReportPdf(params) {
       collator.compare(a.companyName, b.companyName) || collator.compare(a.eventType, b.eventType)
     );
 
-    y = drawSectionHeader(doc, y, 'Conformidade eSocial (Visão Geral)', `${combinedEsocial.length} enviado(s)`, COLORS.teal);
+    y = drawSectionHeader(doc, y, 'Conformidade eSocial', plural(combinedEsocial.length, 'envio', 'envios'));
 
     const esoColumns = isMultiCompany
       ? [
           { header: 'Empresa', dataKey: 'empresa' },
-          { header: 'Evento eSocial', dataKey: 'evento' },
-          { header: 'Competência / Data', dataKey: 'periodo' },
-          { header: 'Descrição / Detalhes', dataKey: 'descricao' },
+          { header: 'Evento', dataKey: 'evento' },
+          { header: 'Referência', dataKey: 'periodo' },
+          { header: 'Descrição', dataKey: 'descricao' },
           { header: 'Status', dataKey: 'status' },
         ]
       : [
-          { header: 'Evento eSocial', dataKey: 'evento' },
-          { header: 'Competência / Data', dataKey: 'periodo' },
-          { header: 'Descrição / Detalhes', dataKey: 'descricao' },
+          { header: 'Evento', dataKey: 'evento' },
+          { header: 'Referência', dataKey: 'periodo' },
+          { header: 'Descrição', dataKey: 'descricao' },
           { header: 'Status', dataKey: 'status' },
         ];
 
@@ -923,38 +887,21 @@ export async function generateClientMonthlyReportPdf(params) {
       ? {
           0: { cellWidth: 44 },
           1: { cellWidth: 31, fontStyle: 'bold' },
-          2: { cellWidth: 28, halign: 'center' },
-          3: { cellWidth: 55 },
+          2: { cellWidth: 27, halign: 'center' },
+          3: { cellWidth: 54 },
           4: { cellWidth: 24, halign: 'center' },
         }
       : {
           0: { cellWidth: 36, fontStyle: 'bold' },
           1: { cellWidth: 32, halign: 'center' },
           2: { cellWidth: 86 },
-          3: { cellWidth: 28, halign: 'center' },
+          3: { cellWidth: 26, halign: 'center' },
         };
 
     autoTable(doc, {
-      startY: y,
-      margin: tableMargin,
-      tableWidth: contentWidth,
+      ...buildMinimalTableBase(y, tableMargin, contentWidth),
       columns: esoColumns,
       body: esoBody,
-      styles: {
-        fontSize: 7.5,
-        cellPadding: 2,
-        overflow: 'linebreak',
-        textColor: COLORS.slate900,
-        lineColor: COLORS.slate200,
-        lineWidth: 0.15,
-      },
-      headStyles: {
-        fillColor: COLORS.teal,
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-        fontSize: 7.5,
-      },
-      alternateRowStyles: { fillColor: COLORS.slate50 },
       columnStyles: esoColStyles,
       didParseCell: (hookData) => {
         if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
@@ -962,16 +909,22 @@ export async function generateClientMonthlyReportPdf(params) {
           Object.assign(hookData.cell.styles, stStyle);
         }
       },
+      didDrawCell: (hookData) => drawMinimalRowRule(doc, hookData),
     });
 
-    y = doc.lastAutoTable.finalY + 7;
+    y = doc.lastAutoTable.finalY + 9;
   }
 
   // =========================================================================
   // 7. SEÇÃO 4 — PROGRAMAS E LAUDOS (EM VIGÊNCIA E REVISÕES)
   // =========================================================================
   if (includeDeliverables && deliverableRows.length > 0) {
-    y = drawSectionHeader(doc, y, 'Programas e Laudos Técnicos (PGR, PCMSO, LTCAT, LI, LP)', `${deliverableRows.length} doc(s)`, COLORS.green);
+    y = drawSectionHeader(
+      doc,
+      y,
+      'Programas e Laudos Técnicos',
+      plural(deliverableRows.length, 'documento', 'documentos')
+    );
 
     if (programRevisionsInPeriod.length > 0) {
       const revLines = programRevisionsInPeriod.map((rev) => {
@@ -982,32 +935,12 @@ export async function generateClientMonthlyReportPdf(params) {
       });
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.6);
+      doc.setFontSize(7.3);
       const wrappedLines = [];
       revLines.forEach((line) => {
         wrappedLines.push(...doc.splitTextToSize(`- ${line}`, contentWidth - 10));
       });
-      const boxH = 8 + (wrappedLines.length * 4.1);
-      y = ensureSpace(doc, y, boxH + 4);
-
-      doc.setFillColor(...COLORS.blueBgBadge);
-      doc.setDrawColor(...COLORS.blue);
-      doc.setLineWidth(0.25);
-      doc.roundedRect(PAGE_MARGIN_X, y, contentWidth, boxH, 1.8, 1.8, 'FD');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.8);
-      doc.setTextColor(...COLORS.blue);
-      doc.text('Revisões registradas no período:', PAGE_MARGIN_X + 4, y + 5.2);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.6);
-      doc.setTextColor(...COLORS.slate900);
-      wrappedLines.forEach((wLine, idx) => {
-        doc.text(wLine, PAGE_MARGIN_X + 4, y + 9.8 + (idx * 4.1));
-      });
-
-      y += boxH + 4;
+      y = drawSoftCallout(doc, y, 'Revisões registradas no período', wrappedLines);
     }
 
     const delivColumns = isMultiCompany
@@ -1042,123 +975,94 @@ export async function generateClientMonthlyReportPdf(params) {
 
     const delivColStyles = isMultiCompany
       ? {
-          0: { cellWidth: 35 },
-          1: { cellWidth: 15, halign: 'center' },
-          2: { cellWidth: 32 },
-          3: { cellWidth: 19, halign: 'center' },
-          4: { cellWidth: 19, halign: 'center' },
-          5: { cellWidth: 38 },
-          6: { cellWidth: 24, halign: 'center' },
+          0: { cellWidth: 39 },
+          1: { cellWidth: 20, halign: 'center', textColor: COLORS.inkMuted },
+          2: { cellWidth: 32, fontStyle: 'bold' },
+          3: { cellWidth: 18, halign: 'center' },
+          4: { cellWidth: 18, halign: 'center' },
+          5: { cellWidth: 32, textColor: COLORS.inkSecondary },
+          6: { cellWidth: 21, halign: 'center' },
         }
       : {
-          0: { cellWidth: 17, halign: 'center' },
-          1: { cellWidth: 46 },
-          2: { cellWidth: 21, halign: 'center' },
-          3: { cellWidth: 21, halign: 'center' },
-          4: { cellWidth: 52 },
-          5: { cellWidth: 25, halign: 'center' },
+          0: { cellWidth: 21, halign: 'center', textColor: COLORS.inkMuted },
+          1: { cellWidth: 48, fontStyle: 'bold' },
+          2: { cellWidth: 20, halign: 'center' },
+          3: { cellWidth: 20, halign: 'center' },
+          4: { cellWidth: 49, textColor: COLORS.inkSecondary },
+          5: { cellWidth: 22, halign: 'center' },
         };
 
     autoTable(doc, {
-      startY: y,
-      margin: tableMargin,
-      tableWidth: contentWidth,
+      ...buildMinimalTableBase(y, tableMargin, contentWidth),
       columns: delivColumns,
       body: delivBody,
-      styles: {
-        fontSize: 7.4,
-        cellPadding: 2,
-        overflow: 'linebreak',
-        textColor: COLORS.slate900,
-        lineColor: COLORS.slate200,
-        lineWidth: 0.15,
-      },
-      headStyles: {
-        fillColor: COLORS.green,
-        textColor: [255, 255, 255],
-        fontStyle: 'bold',
-        fontSize: 7.5,
-      },
-      alternateRowStyles: { fillColor: COLORS.slate50 },
       columnStyles: delivColStyles,
       didParseCell: (hookData) => {
         if (hookData.section === 'body' && hookData.column.dataKey === 'status') {
           const stStyle = getStatusCellStyle(hookData.cell.raw);
           Object.assign(hookData.cell.styles, stStyle);
         } else if (hookData.section === 'body' && hookData.column.dataKey === 'revisao' && hookData.row.raw?.__hasRevInPeriod) {
-          hookData.cell.styles.textColor = COLORS.blue;
+          hookData.cell.styles.textColor = COLORS.brand;
           hookData.cell.styles.fontStyle = 'bold';
         }
       },
+      didDrawCell: (hookData) => drawMinimalRowRule(doc, hookData),
     });
 
-    y = doc.lastAutoTable.finalY + 7;
+    y = doc.lastAutoTable.finalY + 8;
   }
 
   // =========================================================================
-  // 8. BLOCO INSTITUCIONAL DE ENCERRAMENTO
+  // 8. NOTA DISCRETA DE ENCERRAMENTO
   // =========================================================================
-  y = ensureSpace(doc, y, 22);
-  doc.setFillColor(...COLORS.slate50);
-  doc.setDrawColor(...COLORS.slate200);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(PAGE_MARGIN_X, y, contentWidth, 16, 2, 2, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.setTextColor(...COLORS.petrol);
-  doc.text('TotalSafety & EcoClinic - Gestão Integrada em Saúde e Segurança do Trabalho', PAGE_MARGIN_X + 4, y + 6);
-
+  y = ensureSpace(doc, y, 12);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.4);
-  doc.setTextColor(...COLORS.slate500);
+  doc.setFontSize(7.2);
+  doc.setTextColor(...COLORS.inkMuted);
   doc.text(
-    safePdfText(`Documento emitido em ${generatedAt} referente ao período "${periodLabel}" (${scopeTitle}).`),
-    PAGE_MARGIN_X + 4,
-    y + 11.5,
-    { maxWidth: contentWidth - 8 }
+    safePdfText(`Documento emitido eletronicamente por TotalSafety & EcoClinic em ${generatedAt}  |  Referência: ${periodLabel}.`),
+    PAGE_MARGIN_X,
+    y + 3,
+    { maxWidth: contentWidth }
   );
 
   // =========================================================================
-  // 9. CABEÇALHO CORRIDO (PÁGINAS 2+) E RODAPÉ EM TODAS AS PÁGINAS
+  // 9. CABEÇALHO CORRIDO (PÁGINAS 2+) E RODAPÉ MINIMALISTA EM TODAS AS PÁGINAS
   // =========================================================================
   const totalPages = doc.internal.getNumberOfPages();
   for (let page = 1; page <= totalPages; page++) {
     doc.setPage(page);
 
     if (page >= 2) {
-      doc.setFillColor(...COLORS.petrol);
-      doc.rect(PAGE_MARGIN_X, 7, 3, 5.5, 'F');
-
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
-      doc.setTextColor(...COLORS.slate900);
-      doc.text(safePdfText(`Relatório SST - ${scopeTitle}`), PAGE_MARGIN_X + 5, 11, { maxWidth: 120 });
+      doc.setFontSize(7.8);
+      doc.setTextColor(...COLORS.inkSecondary);
+      doc.text(safePdfText(`Relatório de Atividades  |  ${scopeTitle}`), PAGE_MARGIN_X, 11.5, { maxWidth: 125 });
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(...COLORS.slate500);
-      doc.text(safePdfText(`Período: ${periodLabel}`), pageWidth - PAGE_MARGIN_X, 11, { align: 'right' });
+      doc.setFontSize(7.4);
+      doc.setTextColor(...COLORS.inkMuted);
+      doc.text(safePdfText(periodLabel), pageWidth - PAGE_MARGIN_X, 11.5, { align: 'right' });
 
-      doc.setDrawColor(...COLORS.slate200);
-      doc.setLineWidth(0.25);
-      doc.line(PAGE_MARGIN_X, 14.5, pageWidth - PAGE_MARGIN_X, 14.5);
+      doc.setDrawColor(...COLORS.line);
+      doc.setLineWidth(0.2);
+      doc.line(PAGE_MARGIN_X, 14.8, pageWidth - PAGE_MARGIN_X, 14.8);
     }
 
-    doc.setDrawColor(...COLORS.slate200);
-    doc.setLineWidth(0.25);
-    doc.line(PAGE_MARGIN_X, pageHeight - 12, pageWidth - PAGE_MARGIN_X, pageHeight - 12);
+    doc.setDrawColor(...COLORS.line);
+    doc.setLineWidth(0.2);
+    doc.line(PAGE_MARGIN_X, pageHeight - 12.5, pageWidth - PAGE_MARGIN_X, pageHeight - 12.5);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.3);
-    doc.setTextColor(...COLORS.slate500);
+    doc.setFontSize(7.1);
+    doc.setTextColor(...COLORS.inkMuted);
     doc.text(
-      safePdfText(`TotalSafety & EcoClinic | ${scopeTitle}`),
+      safePdfText(`TotalSafety & EcoClinic  |  ${scopeTitle}`),
       PAGE_MARGIN_X,
-      pageHeight - 7.5,
-      { maxWidth: 135 }
+      pageHeight - 8,
+      { maxWidth: 138 }
     );
-    doc.text(`Página ${page} de ${totalPages}`, pageWidth - PAGE_MARGIN_X, pageHeight - 7.5, { align: 'right' });
+    doc.text(`Página ${page} / ${totalPages}`, pageWidth - PAGE_MARGIN_X, pageHeight - 8, { align: 'right' });
   }
 
   const periodSlug = slugify(periodLabel);
