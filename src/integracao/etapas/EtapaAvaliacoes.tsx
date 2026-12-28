@@ -44,14 +44,21 @@ export function EtapaAvaliacoes({
   )
   const nivelPadrao = config.nivelPadrao
   const setNivelPadrao = (parcial: Partial<NivelPadraoConfig>) =>
-    setConfig((c) => ({ ...c, nivelPadrao: { ...c.nivelPadrao, ...parcial } }))
+    setConfig((c) => ({ ...c, nivelPadrao: { ...c.nivelPadrao, ...parcial, v: 2 } }))
   const semNivelPdf = useMemo(
     () =>
       comRisco.reduce(
-        (acc, c) => acc + c.riscos.filter((r) => !matrizDoRisco(dados, r) && !r.nivel_risco?.trim()).length,
+        (acc, c) => acc + c.riscos.filter((r) => !matrizDoRisco(dados, r)).length,
         0,
       ),
     [comRisco, dados],
+  )
+  const usaMatriz = useMemo(
+    () =>
+      comRisco.some((c) =>
+        c.riscos.some((r) => resolverClassificacaoRisco(dados, r, nivelPadrao).matriz != null),
+      ),
+    [comRisco, dados, nivelPadrao],
   )
   const nivelExemplo = useMemo(
     () =>
@@ -102,7 +109,7 @@ export function EtapaAvaliacoes({
         <p className="muted">
           Cada função vira <b>1 avaliação</b> no SGG com todos os riscos abaixo (setor = ambiente do PGR, exigido pela API).
           Mapeamento automático: datas do PGR ({dados.empresa.pgr_inicio} → {dados.empresa.pgr_validade}), nível e exposição com
-          os nomes do PGR (PGR emitido pela Ecosafety usa a matriz {MATRIZ_ECOSAFETY}), tipo Qualitativa (medição do Ruído vai em
+          os nomes do PGR (usa sempre a matriz {MATRIZ_ECOSAFETY}), tipo Qualitativa (medição do Ruído vai em
           observações).
         </p>
         <div className="linha-campos">
@@ -234,7 +241,7 @@ export function EtapaAvaliacoes({
           Importe em <i>SGG › Segurança › Exposição da Empresa - Avaliação de Riscos › Importar de EXCEL</i>, com a empresa{' '}
           <b>#{dados.empresa.id_sgg ?? '—'}</b> e "A primeira linha do arquivo contém os cabeçalhos" marcado.
         </p>
-        {dados.emissor_ecosafety ? (
+        {usaMatriz ? (
           <div className="alerta alerta-aviso">
             <div>
               <b>Matriz de Risco:</b> {MATRIZ_ECOSAFETY}

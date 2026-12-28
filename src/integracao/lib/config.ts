@@ -32,6 +32,8 @@ export interface Config {
 }
 
 export interface NivelPadraoConfig {
+  /** versão do padrão salvo no localStorage (2 = sempre ECOSAFETY Possível × Moderado) */
+  v?: number
   /** 'documento' = só usa o que veio no PDF; 'matriz' = Matriz ECOSAFETY (PADRÃO); 'nivel' = texto em Nível do Risco */
   modo: 'documento' | 'matriz' | 'nivel'
   probabilidade: string
@@ -70,9 +72,10 @@ export const CONFIG_PADRAO: Config = {
   funcCargo: {},
   funcSetor: {},
   nivelPadrao: {
-    modo: 'documento',
-    probabilidade: 'Pouco provável',
-    severidade: 'Baixo',
+    v: 2,
+    modo: 'matriz',
+    probabilidade: 'Possível',
+    severidade: 'Moderado',
     nivel: '',
   },
 }
@@ -84,11 +87,13 @@ function ler(): Config {
     const raw = localStorage.getItem(CHAVE)
     if (raw) {
       const salvo = JSON.parse(raw) as Partial<Config>
+      const np = salvo.nivelPadrao
+      const migrarNivel = !np || (np.v !== 2 && np.modo === 'documento' && !np.nivel?.trim())
       return {
         ...CONFIG_PADRAO,
         ...salvo,
         mapExame: { ...CONFIG_PADRAO.mapExame, ...salvo.mapExame },
-        nivelPadrao: { ...CONFIG_PADRAO.nivelPadrao, ...salvo.nivelPadrao },
+        nivelPadrao: migrarNivel ? CONFIG_PADRAO.nivelPadrao : { ...CONFIG_PADRAO.nivelPadrao, ...np, v: 2 },
       }
     }
   } catch {

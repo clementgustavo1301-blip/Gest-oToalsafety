@@ -131,15 +131,13 @@ export function planilhaAvaliacao(d: Dados, cfg: Config, setores?: SggSetor[], c
       }
     }
   }
-  if (d.emissor_ecosafety === undefined && d.formato === 'Sistema ESO')
-    avisos.add(`PDFs lidos antes da regra da matriz: limpe e importe de novo para aplicar a ${MATRIZ_ECOSAFETY} se o PGR for da Ecosafety.`)
   if (semNivel)
     avisos.add(
       `${semNivel} risco${semNivel > 1 ? 's' : ''} sem Nível do Risco nem Matriz de Risco — o SGG exige preencher um dos dois. Defina o padrão no card "Nível do Risco (obrigatório no SGG)" acima antes de baixar a planilha.`,
     )
   if (semMatriz)
     avisos.add(
-      `${semMatriz} risco${semMatriz > 1 ? 's' : ''} sem a matriz ${MATRIZ_ECOSAFETY} (${d.emissor_ecosafety ? 'fora da escala da matriz' : d.emissor_ecosafety === undefined && d.formato === 'Sistema ESO' ? 'emissor ainda não verificado' : 'PGR não emitido pela Ecosafety'}). Vai o Nível do Risco (${[...niveisSemMatriz].join(', ')}), que precisa existir no SGG.`,
+      `${semMatriz} risco${semMatriz > 1 ? 's' : ''} sem a matriz ${MATRIZ_ECOSAFETY}. Vai o Nível do Risco (${[...niveisSemMatriz].join(', ')}), que precisa existir no SGG.`,
     )
   return { linhas, avisos: [...avisos], avaliacoes }
 }
