@@ -1,5 +1,5 @@
 /**
- * Leitura dos PDFs no navegador (pdf.js). Detecta o formato (Sistema ESO ou Vida Care) e gera o mesmo
+ * Leitura dos PDFs no navegador (pdf.js). Detecta o formato (Sistema ESO, Vida Care ou GHER) e gera o mesmo
  * `Dados` do integrador Python. Nada é enviado a servidor.
  */
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
@@ -7,6 +7,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { Dados, FichaFuncionario } from '../types'
 import { agruparAsos, asoCompleto, asoDaPagina, combinarAsos, ehAso, type AsoLido } from './aso'
 import { ehEcosafety, ehSistemaEso, gerarEso } from './eso'
+import { ehPcmsoGher, ehPgrGher, gerarGher } from './gher'
 import { ehFichaRegistro, lerFichas } from './ficha'
 import { ocrPaginas, type Progresso } from './ocr'
 import { combinarFichas, ehRegistroEmpregado, fichaCompleta, fichaDeRegistro } from './registro'
@@ -32,7 +33,14 @@ export async function lerDocumentos(pgr: File, pcmso: File): Promise<Dados> {
     return { ...gerarVidaCare(p1, p2), emissor_ecosafety: false }
   }
   if (ehSistemaEso(p1) && ehSistemaEso(p2)) return { ...gerarEso(p1, p2), emissor_ecosafety: ehEcosafety(p1) }
-  throw new Error('Formato não reconhecido. Aceitos: PGR/PCMSO do Sistema ESO e da Vida Care.')
+  const gherPgr = [ehPgrGher(p1), ehPgrGher(p2)]
+  const gherPcmso = [ehPcmsoGher(p1), ehPcmsoGher(p2)]
+  if (gherPgr[0] || gherPgr[1] || gherPcmso[0] || gherPcmso[1]) {
+    if (gherPgr[0] && gherPcmso[1]) return { ...gerarGher(p1, p2), emissor_ecosafety: false }
+    if (gherPgr[1] && gherPcmso[0]) return { ...gerarGher(p2, p1), emissor_ecosafety: false }
+    throw new Error('Para o formato GHER, envie o PGR (planilhas de riscos por GHER) e o PCMSO (Programação de exames por GHER).')
+  }
+  throw new Error('Formato não reconhecido. Aceitos: PGR/PCMSO do Sistema ESO, Vida Care e GHER.')
 }
 
 /**

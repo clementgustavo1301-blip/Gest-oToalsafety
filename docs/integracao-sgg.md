@@ -5,7 +5,7 @@
 Aba **Integração SGG** (`/integracao`), para SST, Diretoria/Admin e IPA. Entrou em produção em 2026-11-23 (PR #1). Veio da POC **IpaPlus**.
 
 ## O que faz
-Lê o **PGR** e o **PCMSO** em PDF (formatos Sistema ESO e Vida Care) **no navegador** e:
+Lê o **PGR** e o **PCMSO** em PDF (formatos Sistema ESO, Vida Care e GHER) **no navegador** e:
 1. cadastra no **SGG** (app.sgg.net.br, API v3) setores, cargos (com vínculo ao setor), **funcionários** (pela ficha de registro dos empregados) e recomendação de exames;
 2. gera as planilhas de importação do SGG: modelo de riscos, exames complementares e avaliação de riscos;
 3. anexa os **ASOs assinados** no SGG (etapa 9), lançando o exame e emitindo o ASO quando faltam.

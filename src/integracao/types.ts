@@ -63,7 +63,7 @@ export interface Exame {
 export interface Cargo {
   cargo: string
   cbo: string
-  /** GHE de origem (formato Vida Care) */
+  /** GHE/GHER de origem (formatos Vida Care e GHER) */
   ghe?: string
   ambientes: string[]
   ambiente_principal: string | null
@@ -81,7 +81,7 @@ export interface Cargo {
 }
 
 export interface Dados {
-  /** fornecedor/formato detectado do PDF: "Sistema ESO" | "Vida Care" */
+  /** fornecedor/formato detectado do PDF: "Sistema ESO" | "Vida Care" | "GHER" */
   formato?: string
   /** PGR emitido pela própria Ecosafety (CNPJ/e-mail no cabeçalho); undefined = lido antes desta checagem */
   emissor_ecosafety?: boolean

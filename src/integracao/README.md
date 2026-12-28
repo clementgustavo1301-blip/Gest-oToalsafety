@@ -1,6 +1,6 @@
 # Aba Integração — PGR/PCMSO → SGG
 
-Lê o **PGR** e o **PCMSO** (PDF do Sistema ESO ou da Vida Care) no navegador e cadastra no **SGG** (app.sgg.net.br, API v3): setores, cargos, **funcionários** (pela ficha de registro), recomendação de exames; e gera as planilhas de importação do SGG (modelo de riscos, exames complementares e avaliação de riscos). Veio da POC **IpaPlus** (`github.com/arivanjuniordev/IpaPlus`, pasta `ui/`), onde está a documentação completa (`docs/`).
+Lê o **PGR** e o **PCMSO** (PDF do Sistema ESO, da Vida Care ou no modelo **GHER**) no navegador e cadastra no **SGG** (app.sgg.net.br, API v3): setores, cargos, **funcionários** (pela ficha de registro), recomendação de exames; e gera as planilhas de importação do SGG (modelo de riscos, exames complementares e avaliação de riscos). Veio da POC **IpaPlus** (`github.com/arivanjuniordev/IpaPlus`, pasta `ui/`), onde está a documentação completa (`docs/`).
 
 Rota: **`/integracao`** · Menu: **Integração SGG** (SST, Diretoria/Admin, IPA).
 
@@ -11,7 +11,7 @@ src/integracao/
   IntegracaoApp.tsx    etapas 1–7 + Log
   integracao.css       estilos, todos presos em .integracao (não vazam para o sistema)
   api/                 cliente do SGG (via /api/sgg), erros, consultas, log local
-  pdf/                 leitura dos PDFs (pdf.js) — Sistema ESO e Vida Care
+  pdf/                 leitura dos PDFs (pdf.js) — Sistema ESO, Vida Care e GHER
   lib/                 planos de cadastro, planilhas (SheetJS), matriz de risco, exposição
   etapas/ components/  telas
 api/sgg.js             repasse ao SGG (função da Vercel)

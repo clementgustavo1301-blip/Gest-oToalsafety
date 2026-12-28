@@ -101,7 +101,7 @@ export function EtapaDocumentos({
         <p className="muted">
           {dados
             ? 'Para trocar de empresa ou reler, envie os dois PDFs novos e clique em “Ler documentos” — ou limpe tudo e comece de novo.'
-            : 'Envie os dois PDFs (PGR e PCMSO) e clique em “Ler documentos”. Formatos aceitos: Sistema ESO e Vida Care (detectado automaticamente).'}
+            : 'Envie os dois PDFs (PGR e PCMSO) e clique em “Ler documentos”. Formatos aceitos: Sistema ESO, Vida Care e GHER (detectado automaticamente).'}
         </p>
         <div className="grade-2">
           <ArquivoPdf rotulo="PGR" arquivo={pgr} onArquivo={setPgr} />
