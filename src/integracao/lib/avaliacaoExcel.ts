@@ -12,7 +12,7 @@ import { mapear, type Config } from './config'
 import { acharCargo, isoDe, norm, setoresDoCargo, setoresSgg } from './plano'
 import type { Dados, Risco, SggCargo, SggSetor } from '../types'
 import { tempoExposicao } from './exposicao'
-import { MATRIZ_ECOSAFETY, matrizDoRisco } from './matriz'
+import { MATRIZ_ECOSAFETY, resolverClassificacaoRisco } from './matriz'
 export { TEMPOS_EXPOSICAO, tempoExposicao } from './exposicao'
 
 export const ABAS_AVALIACAO: Record<string, string[]> = {
@@ -74,6 +74,7 @@ export function planilhaAvaliacao(d: Dados, cfg: Config, setores?: SggSetor[], c
   const avisos = new Set<string>()
   let avaliacoes = 0
   let semMatriz = 0
+  let semNivel = 0
   const niveisSemMatriz = new Set<string>()
   const ini = data(d?.empresa?.pgr_inicio)
   const fim = data(d?.empresa?.pgr_validade)
@@ -91,10 +92,13 @@ export function planilhaAvaliacao(d: Dados, cfg: Config, setores?: SggSetor[], c
       for (const r of c.riscos) {
         const tempo = tempoExposicao(r.exposicao)
         if (tempo === null) avisos.add(`Exposição "${r.exposicao}" sem correspondência na lista do SGG — ficou em branco.`)
-        const m = matrizDoRisco(d, r)
-        if (!m) {
+        const cls = resolverClassificacaoRisco(d, r, cfg.nivelPadrao)
+        const m = cls.matriz
+        if (cls.origem === 'vazio') {
+          semNivel++
+        } else if (!m && cls.nivel) {
           semMatriz++
-          if (r.nivel_risco) niveisSemMatriz.add(r.nivel_risco)
+          niveisSemMatriz.add(cls.nivel)
         }
         linhas.push([
           sggSetor?.setor ?? s,
@@ -103,7 +107,7 @@ export function planilhaAvaliacao(d: Dados, cfg: Config, setores?: SggSetor[], c
           sggCargo?.cargo ?? c.cargo,
           mapear(cfg.mapAgente, r.agente),
           m?.matriz ?? '',
-          m ? '' : (r.nivel_risco ?? ''), // com matriz o SGG calcula o nível
+          m ? '' : (cls.nivel ?? ''), // com matriz o SGG calcula o nível
           '', // Classificação do Risco
           '', // Fontes Geradoras
           'Qualitativa', // PGR sem instrumento/marca/modelo; medição vai nas observações
@@ -129,9 +133,13 @@ export function planilhaAvaliacao(d: Dados, cfg: Config, setores?: SggSetor[], c
   }
   if (d.emissor_ecosafety === undefined && d.formato === 'Sistema ESO')
     avisos.add(`PDFs lidos antes da regra da matriz: limpe e importe de novo para aplicar a ${MATRIZ_ECOSAFETY} se o PGR for da Ecosafety.`)
+  if (semNivel)
+    avisos.add(
+      `${semNivel} risco${semNivel > 1 ? 's' : ''} sem Nível do Risco nem Matriz de Risco — o SGG exige preencher um dos dois. Defina o padrão no card "Nível do Risco (obrigatório no SGG)" acima antes de baixar a planilha.`,
+    )
   if (semMatriz)
     avisos.add(
-      `${semMatriz} risco${semMatriz > 1 ? 's' : ''} sem a matriz ${MATRIZ_ECOSAFETY} (${d.emissor_ecosafety ? 'fora da escala da matriz' : d.emissor_ecosafety === undefined && d.formato === 'Sistema ESO' ? 'emissor ainda não verificado' : 'PGR não emitido pela Ecosafety'}). Vai o Nível do Risco do documento (${[...niveisSemMatriz].join(', ') || 'não informado'}), que precisa existir no SGG.`,
+      `${semMatriz} risco${semMatriz > 1 ? 's' : ''} sem a matriz ${MATRIZ_ECOSAFETY} (${d.emissor_ecosafety ? 'fora da escala da matriz' : d.emissor_ecosafety === undefined && d.formato === 'Sistema ESO' ? 'emissor ainda não verificado' : 'PGR não emitido pela Ecosafety'}). Vai o Nível do Risco (${[...niveisSemMatriz].join(', ')}), que precisa existir no SGG.`,
     )
   return { linhas, avisos: [...avisos], avaliacoes }
 }

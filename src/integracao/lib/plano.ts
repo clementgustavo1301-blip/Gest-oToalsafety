@@ -3,7 +3,7 @@
  * conforme docs/Projeto/Mapeamento PGR-PCMSO → SGG.md.
  * Nada aqui grava: só calcula o que falta.
  */
-import { matrizDoRisco } from './matriz'
+import { resolverClassificacaoRisco } from './matriz'
 import type { Cargo, Dados, Exame, SggAvaliacao, SggCargo, SggRecomendacao, SggSetor } from '../types'
 import { mapear, type Config, type LocalSetor } from './config'
 import { tempoExposicao } from './exposicao'
@@ -222,7 +222,8 @@ export interface LinhaAvaliacao {
  * envia_esocial = Não; sem EPIs.
  */
 function riscoPayload(d: Dados, r: Cargo['riscos'][number], cfg: Config) {
-  const m = matrizDoRisco(d, r)
+  const cls = resolverClassificacaoRisco(d, r, cfg.nivelPadrao)
+  const m = cls.matriz
   const obs = [
     r.metodologia && `Metodologia: ${r.metodologia}`,
     r.tolerancia && `Tolerância: ${r.tolerancia}`,
@@ -239,7 +240,7 @@ function riscoPayload(d: Dados, r: Cargo['riscos'][number], cfg: Config) {
     envia_esocial: 'Não',
     ...(m
       ? { matriz_risco: m.matriz, peso_criterio_nivel_1: m.probabilidade, peso_criterio_nivel_2: m.severidade }
-      : { nivel_risco: r.nivel_risco ?? '' }),
+      : { nivel_risco: cls.nivel ?? '' }),
     tipo_avaliacao: 'Qualitativa',
     tempo_exposicao: r.exposicao ? { tipo: tempoExposicao(r.exposicao) || r.exposicao, detalhes: '' } : undefined,
     perigos: r.perigos ?? undefined,
@@ -275,12 +276,14 @@ export function planoAvaliacoes(
       const existente = listaAvaliacoesSgg.find(
         (a) => norm(a.setor) === norm(s) && (Array.isArray(a?.cargos) ? a.cargos : []).some((n) => norm(n) === norm(c.cargo)),
       )
+      const faltaNivel = riscosCargo.some((r) => resolverClassificacaoRisco(d, r, cfg.nivelPadrao).origem === 'vazio')
       let status: Status = existente ? 'existe' : 'falta'
       let motivo: string | undefined
       if (!existente) {
         if (!setor) motivo = `Setor ${s} não existe no SGG`
         else if (!cargo) motivo = 'Cargo não existe no SGG'
         else if (!setoresSgg(cargo).includes(norm(s))) motivo = `Cargo não vinculado ao setor ${s} no SGG (erro D40012)`
+        else if (faltaNivel) motivo = 'Falta Nível do Risco ou Matriz (defina no card acima)'
         if (motivo) status = 'bloqueado'
       }
       out.push({

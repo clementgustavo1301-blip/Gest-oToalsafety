@@ -181,7 +181,7 @@ export default function IntegracaoApp() {
               {etapa === 'cargos' && <EtapaCargos dados={d} config={config} />}
               {etapa === 'riscos' && <EtapaCatalogos parte="riscos" dados={d} config={config} setConfig={setConfig} />}
               {etapa === 'exames' && <EtapaCatalogos parte="exames" dados={d} config={config} setConfig={setConfig} />}
-              {etapa === 'avaliacoes' && <EtapaAvaliacoes dados={d} config={config} />}
+              {etapa === 'avaliacoes' && <EtapaAvaliacoes dados={d} config={config} setConfig={setConfig} />}
               {etapa === 'recomendacoes' && <EtapaRecomendacoes dados={d} config={config} />}
             </>
           )}

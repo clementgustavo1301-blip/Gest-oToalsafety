@@ -1,6 +1,6 @@
 import { mapear, type Config } from '../lib/config'
 import { tempoExposicao } from '../lib/exposicao'
-import { matrizDoRisco } from '../lib/matriz'
+import { resolverClassificacaoRisco } from '../lib/matriz'
 import type { Cargo, Dados, Risco } from '../types'
 
 /** Ordem e títulos iguais ao PGR (Sistema ESO): "INVENTÁRIO DE RISCOS <grupo> - <cargo>" */
@@ -23,7 +23,8 @@ function Campo({ rotulo, valor }: { rotulo: string; valor: string | null | undef
 
 function RiscoBloco({ r, config, dados }: { r: Risco; config: Config; dados: Dados }) {
   const agenteSgg = mapear(config.mapAgente, r.agente ?? '')
-  const m = matrizDoRisco(dados, r)
+  const cls = resolverClassificacaoRisco(dados, r, config.nivelPadrao)
+  const m = cls.matriz
   return (
     <div className="inv-risco">
       <div className="inv-agente">{r.agente || '—'}</div>
@@ -52,11 +53,15 @@ function RiscoBloco({ r, config, dados }: { r: Risco; config: Config; dados: Dad
         {m ? (
           <>
             matriz <code>{m.matriz}</code> · <code>{m.probabilidade}</code> × <code>{m.severidade}</code>
+            {cls.origem === 'padrao' && ' (padrão)'}
+          </>
+        ) : cls.nivel ? (
+          <>
+            nível <code>{cls.nivel}</code>
+            {cls.origem === 'padrao' && ' (padrão)'}
           </>
         ) : (
-          <>
-            nível <code>{r.nivel_risco || '—'}</code>
-          </>
+          <span className="aviso">sem nível (obrigatório no SGG)</span>
         )}{' '}
         · exposição{' '}
         <code>{tempoExposicao(r.exposicao) || r.exposicao || '—'}</code> · Qualitativa

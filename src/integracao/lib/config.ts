@@ -27,6 +27,16 @@ export interface Config {
   funcSexo: Record<string, 'M' | 'F'>
   funcCargo: Record<string, string>
   funcSetor: Record<string, string>
+  /** padrão aplicado apenas aos riscos que vêm sem Nível nem Probabilidade/Severidade no PDF */
+  nivelPadrao: NivelPadraoConfig
+}
+
+export interface NivelPadraoConfig {
+  /** 'documento' = só usa o que veio no PDF; 'matriz' = Matriz ECOSAFETY (PADRÃO); 'nivel' = texto em Nível do Risco */
+  modo: 'documento' | 'matriz' | 'nivel'
+  probabilidade: string
+  severidade: string
+  nivel: string
 }
 
 export interface TextoAgente {
@@ -59,6 +69,12 @@ export const CONFIG_PADRAO: Config = {
   funcSexo: {},
   funcCargo: {},
   funcSetor: {},
+  nivelPadrao: {
+    modo: 'documento',
+    probabilidade: 'Pouco provável',
+    severidade: 'Baixo',
+    nivel: '',
+  },
 }
 
 const CHAVE = 'ipaplus.config.v1'
@@ -68,7 +84,12 @@ function ler(): Config {
     const raw = localStorage.getItem(CHAVE)
     if (raw) {
       const salvo = JSON.parse(raw) as Partial<Config>
-      return { ...CONFIG_PADRAO, ...salvo, mapExame: { ...CONFIG_PADRAO.mapExame, ...salvo.mapExame } }
+      return {
+        ...CONFIG_PADRAO,
+        ...salvo,
+        mapExame: { ...CONFIG_PADRAO.mapExame, ...salvo.mapExame },
+        nivelPadrao: { ...CONFIG_PADRAO.nivelPadrao, ...salvo.nivelPadrao },
+      }
     }
   } catch {
     /* storage indisponível */
