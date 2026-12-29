@@ -10,6 +10,27 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e 
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-12-29
+
+### Novidades
+- **Leitura de PGR e PCMSO no formato GHER**: a etapa Documentos passa a ler automaticamente PGR e PCMSO no modelo GHER (fichas numeradas por função e programação de exames por GHER), além de Sistema ESO e Vida Care.
+- **Exames realizados no Relatório para Empresa**: o relatório mensal para empresas (PDF e Excel) passa a incluir a quantidade de exames realizados por data consultada diretamente no SGG.
+- **Relatório de ações SST nos agendamentos**: os agendamentos do Relatório para Empresa passam a exibir os detalhes do relatório de ações SST registrado na agenda (sem fotos), com dados sempre atualizados.
+- **Relatório da Agenda salvo no banco e assinatura por profissão**: o relatório de ações da agenda agora salva automaticamente no banco com compressão de fotos no armazenamento e permite assinatura de profissionais de saúde (enfermeiras e técnicas de enfermagem), além do Técnico de Segurança.
+- **Certificado modelo NR-12**: adicionado o modelo de certificado NR-12 (NR-01, NR-06 e NR-12) no módulo de Treinamentos.
+- **Anexo de documentos no EcoIA**: o assistente de IA agora permite anexar e ler documentos diretamente na conversa; o cadastro em massa ficou restrito ao vínculo IPA.
+
+### Mudanças
+- **Matriz de risco ECOSAFETY (PADRÃO) como padrão**: a etapa Avaliação de riscos passa a usar sempre a matriz ECOSAFETY (PADRÃO), com opção de configurar Probabilidade e Severidade (padrão Possível × Moderado) ou Nível do Risco para documentos que não informam gradação no PDF, valendo na planilha Excel e na API.
+- **Novo visual minimalista do PDF para empresas**: o Relatório para Empresa em PDF foi redesenhado com cabeçalho limpo, tabelas mais legíveis e blocos de detalhamento mais compactos.
+- **Agenda Geral**: a tela de calendário passou a se chamar Agenda Geral e o formulário de relatório de ações não preenche mais textos genéricos automaticamente.
+
+### Correções
+- Avaliação de riscos na Integração SGG exibe orientação clara quando a chave da API não tem permissão (`S006`) e permite continuar o trabalho pela planilha Excel sem travar a tela.
+
+### Desempenho
+- **Paginação nas listagens**: adicionada paginação em Entregáveis e nas demais abas de listagem para deixar as telas mais rápidas.
+
 ## [1.1.0] - 2026-12-07
 
 ### Novidades
