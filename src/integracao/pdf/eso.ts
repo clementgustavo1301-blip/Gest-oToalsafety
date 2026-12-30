@@ -82,13 +82,24 @@ function limparPaginacao(paginas: Pagina[]): L[] {
     for (const k of new Set(p.linhas.filter((l) => naBorda(p, l)).map((l) => chave(textoLinha(l)))))
       contagem.set(k, (contagem.get(k) ?? 0) + 1)
   const repetida = (k: string) => paginas.length >= 3 && (contagem.get(k) ?? 0) >= Math.max(3, paginas.length * 0.3)
+  const ehNumPagina = (s: string) => {
+    const m = s.trim().match(/^(\d+)\/(\d+)$/)
+    if (!m) return false
+    const num = Number(m[1])
+    const tot = Number(m[2])
+    return tot >= 2 && tot === paginas.length && num >= 1 && num <= tot
+  }
   const out: L[] = []
   for (const p of paginas)
     for (const l of p.linhas) {
-      const t = textoLinha(l)
+      const naBordaPag = l.y < p.altura * 0.16 || l.y > p.altura * 0.85
+      const itens = naBordaPag ? l.itens.filter((i) => !ehNumPagina(i.str)) : l.itens
+      if (!itens.length) continue
+      const linhaLimpa: Linha = itens.length === l.itens.length ? l : { y: l.y, itens }
+      const t = textoLinha(linhaLimpa)
       if (lixo.some((rx) => rx.test(t))) continue
-      if (naBorda(p, l) && repetida(chave(t))) continue
-      out.push({ t, l, yg: p.n * 10000 + l.y })
+      if (naBorda(p, linhaLimpa) && repetida(chave(t))) continue
+      out.push({ t, l: linhaLimpa, yg: p.n * 10000 + l.y })
     }
   return out
 }
@@ -216,43 +227,140 @@ function parseRiscos(corpo: L[], cargo: string, prefixo: string): [Risco[], stri
 
 const ROTULOS_CAB = /^(Ambientes|Atividades|Jornada|IQCT|Metodologia erg\.|Recomendações):$/
 
+const normSimples = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+
 /**
- * Cabeçalho do cargo por posição: rótulos na coluna da esquerda; valores à direita agrupados em blocos
- * (linhas próximas); cada bloco pertence ao rótulo que está na altura dele (rótulo centralizado na célula).
+ * Cabeçalho do cargo por posição contínua (yg): particiona as linhas de valor da coluna direita
+ * entre os rótulos da coluna esquerda por programação dinâmica, evitando fundir células vizinhas
+ * com espaçamento apertado ou que quebram entre páginas.
  */
-function parseCabecalhoCargo(corpo: L[]) {
+function parseCabecalhoCargo(corpo: L[], ambientesConhecidos: string[] = []) {
   const fim = corpo.findIndex((x) => /^(INVENTÁRIO DE RISCOS|CONTROLE MÉDICO|RISCOS )/.test(x.t))
   const cab = corpo.slice(0, fim < 0 ? corpo.length : fim)
-  const rotulos: { nome: string; y: number; x2: number }[] = []
-  const valores: { y: number; t: string }[] = []
-  for (const { l } of cab) {
-    const rot = l.itens.find((i) => ROTULOS_CAB.test(i.str.trim()))
-    if (rot) rotulos.push({ nome: rot.str.trim().slice(0, -1), y: l.y, x2: rot.x2 })
-    const xMin = rot ? rot.x2 + 2 : -Infinity
-    const vals = l.itens.filter((i) => i !== rot && i.x > xMin && i.x > (rotulos[0]?.x2 ?? 0) - 2)
-    if (vals.length) valores.push({ y: l.y, t: textoLinha({ y: l.y, itens: vals }) })
+  const rotulos: { nome: string; yg: number; x2: number }[] = []
+  const valores: { yg: number; t: string }[] = []
+
+  for (const x of cab) {
+    const rot = x.l.itens.find((i) => ROTULOS_CAB.test(i.str.trim()))
+    if (rot) rotulos.push({ nome: rot.str.trim().slice(0, -1), yg: x.yg, x2: rot.x2 })
   }
-  const passo = Math.min(...valores.slice(1).map((v, i) => v.y - valores[i].y).filter((d) => d > 1), 12)
-  const blocos: { y0: number; y1: number; t: string[] }[] = []
-  for (const v of valores) {
-    const b = blocos[blocos.length - 1]
-    if (b && v.y - b.y1 <= passo * 1.3) {
-      b.y1 = v.y
-      b.t.push(v.t)
-    } else blocos.push({ y0: v.y, y1: v.y, t: [v.t] })
+  const xMinBase = rotulos[0]?.x2 ?? 0
+  for (const x of cab) {
+    const rot = x.l.itens.find((i) => ROTULOS_CAB.test(i.str.trim()))
+    const xMin = rot ? rot.x2 + 2 : xMinBase - 2
+    const vals = x.l.itens.filter((i) => i !== rot && i.x > xMin)
+    if (vals.length) valores.push({ yg: x.yg, t: textoLinha({ y: x.l.y, itens: vals }) })
   }
+
+  const diffsMesmaPag = valores
+    .slice(1)
+    .map((v, i) => {
+      const pAnt = Math.floor(valores[i].yg / 10000)
+      const pAtu = Math.floor(v.yg / 10000)
+      return pAnt === pAtu ? v.yg - valores[i].yg : 0
+    })
+    .filter((d) => d > 1)
+  const passo = Math.min(...diffsMesmaPag, 12)
+
   const d: Record<string, string> = {}
-  for (const r of rotulos) {
-    const b = blocos.find((x) => r.y >= x.y0 - 3 && r.y <= x.y1 + 3)
-    if (b) d[r.nome] = colapsa(b.t.join(' '))
+  const R = rotulos.length
+  const V = valores.length
+  if (R > 0 && V > 0) {
+    const CUSTO_VAZIO = 25
+    const dp: number[][] = Array.from({ length: R + 1 }, () => Array(V + 1).fill(Infinity))
+    const prev: number[][] = Array.from({ length: R + 1 }, () => Array(V + 1).fill(-1))
+    dp[0][0] = 0
+
+    for (let k = 0; k < R; k++) {
+      const r = rotulos[k]
+      const rPag = Math.floor(r.yg / 10000)
+      for (let i = 0; i <= V; i++) {
+        if (dp[k][i] === Infinity) continue
+        // Célula vazia (ex.: IQCT: sem valor)
+        if (dp[k][i] + CUSTO_VAZIO < dp[k + 1][i]) {
+          dp[k + 1][i] = dp[k][i] + CUSTO_VAZIO
+          prev[k + 1][i] = i
+        }
+        // Segmento não vazio valores[i..j-1]
+        for (let j = i + 1; j <= V; j++) {
+          let custoSeg = 0
+          let y0 = Infinity
+          let y1 = -Infinity
+          let temMesmaPag = false
+          let cruzouPag = false
+          let foraAlcance = false
+          for (let t = i; t < j; t++) {
+            const vt = valores[t]
+            const vPag = Math.floor(vt.yg / 10000)
+            if (vPag === rPag) {
+              temMesmaPag = true
+              if (vt.yg < y0) y0 = vt.yg
+              if (vt.yg > y1) y1 = vt.yg
+            } else {
+              cruzouPag = true
+              if (Math.abs(vPag - rPag) > 1) foraAlcance = true
+            }
+          }
+          if (!temMesmaPag) {
+            custoSeg = 10000
+          } else {
+            const centro = (y0 + y1) / 2
+            custoSeg = Math.abs(r.yg - centro)
+            if (r.yg < y0 - 4 || r.yg > y1 + 4) custoSeg += 100
+            if (foraAlcance) custoSeg += 10000
+            else if (cruzouPag) custoSeg += 0.5
+            if (i > 0) {
+              const mesmaPagAnt = Math.floor(valores[i].yg / 10000) === Math.floor(valores[i - 1].yg / 10000)
+              if (!mesmaPagAnt || valores[i].yg - valores[i - 1].yg > passo * 1.3) {
+                custoSeg = Math.max(0, custoSeg - 1)
+              }
+            }
+          }
+          const total = dp[k][i] + custoSeg
+          if (total < dp[k + 1][j]) {
+            dp[k + 1][j] = total
+            prev[k + 1][j] = i
+          }
+        }
+      }
+    }
+
+    let j = V
+    for (let k = R; k >= 1; k--) {
+      const i = prev[k][j]
+      if (i >= 0 && j > i) {
+        d[rotulos[k - 1].nome] = colapsa(valores.slice(i, j).map((v) => v.t).join(' '))
+      }
+      if (i >= 0) j = i
+    }
   }
+
+  const ambientesOrdenados = [...ambientesConhecidos].sort((a, b) => b.length - a.length)
+  const normasConhecidas = new Set(ambientesConhecidos.map(normSimples))
   const ambientes: string[] = []
   let principal: string | null = null
   for (let a of (d.Ambientes ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
-    if (a.includes('(Ambiente Principal)')) {
-      a = a.replace('(Ambiente Principal)', '').trim()
-      principal = a
+    const ehPrincipal = a.includes('(Ambiente Principal)')
+    if (ehPrincipal) a = a.replace('(Ambiente Principal)', '').trim()
+    a = a.replace(/\s+\d+\/\d+$/, '').trim()
+    if (ambientesOrdenados.length && !normasConhecidas.has(normSimples(a))) {
+      const aNorm = normSimples(a)
+      const achado = ambientesOrdenados.find((nome) => {
+        const nNorm = normSimples(nome)
+        if (!aNorm.startsWith(`${nNorm} `)) return false
+        const resto = a.length > nome.length ? a.slice(nome.length).trim() : a
+        return /[a-zà-ú]|[;.]/.test(resto)
+      })
+      if (achado) a = achado
     }
+    if (!a) continue
+    if (ehPrincipal) principal = a
     ambientes.push(a)
   }
   return {
@@ -387,15 +495,17 @@ export function gerarEso(pgrPags: Pagina[], pcmsoPags: Pagina[]): Dados {
   const empresa = parseEmpresa(pgr, 'pgr')
   for (const [k, v] of Object.entries(parseEmpresa(pcmso, 'pcmso'))) if (k.startsWith('pcmso_')) empresa[k] = v
 
+  const ambientes = parseAmbientes(pgr)
+  const nomesAmbientes = ambientes.map((a) => a.nome)
   const cargos = new Map<string, Cargo>()
   for (const [nome, cbo, corpo] of blocosCargo(pgr)) {
     const [riscos, epis] = parseRiscos(corpo, nome, 'INVENTÁRIO DE RISCOS')
-    cargos.set(nome, { cargo: nome, cbo, ...parseCabecalhoCargo(corpo), riscos, epis, exames: [] })
+    cargos.set(nome, { cargo: nome, cbo, ...parseCabecalhoCargo(corpo, nomesAmbientes), riscos, epis, exames: [] })
   }
   for (const [nome, cbo, corpo] of blocosCargo(pcmso)) {
     let c = cargos.get(nome)
     if (!c) {
-      c = { cargo: nome, cbo, ...parseCabecalhoCargo(corpo), riscos: [], epis: [], exames: [], so_no_pcmso: true }
+      c = { cargo: nome, cbo, ...parseCabecalhoCargo(corpo, nomesAmbientes), riscos: [], epis: [], exames: [], so_no_pcmso: true }
       cargos.set(nome, c)
     }
     c.exames = parseExames(corpo)
@@ -407,6 +517,5 @@ export function gerarEso(pgrPags: Pagina[], pcmsoPags: Pagina[]): Dados {
     const soPc = [...agPc].filter((a) => !agPgr.has(a)).sort()
     if (soPgr.length || soPc.length) c.divergencia_riscos_pgr_pcmso = { so_pgr: soPgr, so_pcmso: soPc }
   }
-  const ambientes = parseAmbientes(pgr)
   return { formato: FORMATO_ESO, empresa: empresa as unknown as Empresa, ambientes, cargos: [...cargos.values()], avisos }
 }
